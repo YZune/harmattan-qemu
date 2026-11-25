@@ -167,6 +167,7 @@ Useful overrides:
 | `HARMATTAN_UI_CA_CERTIFICATES` | `off` (default) / `host`; [temporary CA trust from the selected Python](networking.md) |
 | `HARMATTAN_UI_BROWSER_MODE` | `original` (default) / `basic`; [optional browsing with webpage JavaScript disabled](networking.md#optional-basic-web-mode), requires `user` networking |
 | `HARMATTAN_UI_AUDIO` | `off` (default) / `pulse`; [private CoreAudio output](audio.md), with SDK networking |
+| `HARMATTAN_UI_MEDIA_LIBRARY` | `off` (default) / `on`; [original Music library](audio.md#original-music-library) in a disposable PR1.3 session |
 | `HARMATTAN_UI_STARTUP_WAITS` | `ready` (interactive/usability/startup diagnostic default) / `fixed` (historical diagnostic default) |
 | `HARMATTAN_UI_INPUT_ACTIVITY` | `on` / `off`; activity releases after 8 seconds without input |
 | `HARMATTAN_UI_SKIN` | `off` (source default) / `frame` (code-drawn, release default) / `black` (requires separately obtained artwork and rebuild) |

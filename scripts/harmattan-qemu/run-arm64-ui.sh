@@ -56,6 +56,19 @@ if [ "$power_mode" = sdk-bme ]; then
 fi
 network=${HARMATTAN_UI_NETWORK:-off}
 audio=${HARMATTAN_UI_AUDIO:-off}
+media_library=${HARMATTAN_UI_MEDIA_LIBRARY:-off}
+case "$media_library" in
+    off) ;;
+    on)
+        case "$mode" in
+            interactive|--startup-headless-diagnostic|--usability-diagnostic|--usability-headless-diagnostic) ;;
+            *) echo 'The original media library requires an interactive or startup/usability UI run.' >&2; exit 2 ;;
+        esac
+        test -z "$user_profile" && test "$startup_waits" = ready || {
+            echo 'The original media library mode requires a disposable guest and readiness checks.' >&2; exit 2;
+        } ;;
+    *) echo 'HARMATTAN_UI_MEDIA_LIBRARY must be on or off.' >&2; exit 2 ;;
+esac
 ca_certificates=${HARMATTAN_UI_CA_CERTIFICATES:-off}
 browser_mode=${HARMATTAN_UI_BROWSER_MODE:-original}
 case "$browser_mode" in original|basic) ;; *) echo 'HARMATTAN_UI_BROWSER_MODE must be original or basic.' >&2; exit 2 ;; esac
@@ -415,5 +428,6 @@ fi
 if [ "$call_lockscreen" = on ]; then set -- --call-lockscreen "$@"; fi
 if [ "$call_test" = on ]; then set -- --call-simulation-test --timeout 360 "$@"; fi
 if [ "$lockscreen_test" = on ]; then set -- --lockscreen-test --timeout 360 "$@"; fi
+if [ "$media_library" = on ]; then set -- --media-library "$@"; fi
 exec "${HARMATTAN_PYTHON:-python3}" -B "$repo_root/scripts/harmattan-qemu/diagnose-arm64-shell.py" \
     --lockscreen "$lockscreen" --call-simulation "$call_simulation" --power "$power_mode" --startup-waits "$startup_waits" --audio "$audio" --ca-certificates "$ca_certificates" --browser-mode "$browser_mode" --network "$network" --output "$run_root/ui" --rotation "$rotation" --clock "$clock" --input-method "$keyboard" "$@"

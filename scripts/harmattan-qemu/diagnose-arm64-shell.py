@@ -297,6 +297,7 @@ def main():
     parser.add_argument("--network", choices=("off", "user"), default="off")
     parser.add_argument('--power', choices=('off', 'sdk-bme'), default='off')
     parser.add_argument('--audio', choices=('off', 'pulse'), default='off')
+    parser.add_argument('--media-library', action='store_true', help='start original Tracker in a disposable PR1.3 guest')
     parser.add_argument('--ca-certificates', choices=('off', 'host'), default='off')
     parser.add_argument('--browser-mode', choices=('original', 'basic'), default='original')
     parser.add_argument('--startup-waits', choices=('fixed', 'ready'), default='fixed')
@@ -365,6 +366,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
         parser.error('basic browser mode requires --network user')
     if args.exit_on_ready and (not args.interactive or args.profile or args.boot_animation):
         parser.error('bounded startup requires interactive readiness with an independent snapshot and no boot movie')
+    if args.media_library and (args.profile or args.startup_waits != 'ready'):
+        parser.error('the original media library requires a disposable guest and readiness checks')
     if args.call_lockscreen and (args.call_simulation != 'on' or args.lockscreen != 'on'):
         raise ValueError('Locked calls require explicit call simulation and original lock UI')
     call_simulation.validate_configuration(args.call_simulation, interactive=args.interactive,
@@ -453,9 +456,9 @@ def run_session(args, command, linux_on, live_bridge, parser):
     ui_power.validate_configuration(args.power, system_ui=systemui_on,
         profile=args.profile, environment=os.environ, command=command)
     power_on = args.power == 'sdk-bme'
-    # Software rendering needs real compositor ownership before System UI, then
-    # real Home before the unchanged root-ConfigureNotify/animation guard.
-    early_home = power_on or linux_on
+    # SDK power, software rendering and the session with original media
+    # credentials can first receive the root event when Home maps.
+    early_home = power_on or linux_on or (args.media_library and animations_on)
     if power_on and args.startup_waits != 'ready':
         parser.error('SDK BME requires ready startup checks')
     power_info = {'enabled': power_on, 'mode': args.power, 'full_services': False}
@@ -471,6 +474,11 @@ def run_session(args, command, linux_on, live_bridge, parser):
         animation_info.update(metadata)
     splash_info = {'enabled': splash_on}
     helper_payloads = {}
+    media_info = {'enabled': args.media_library}
+    if args.media_library:
+        name = 'media-library-guest.sh'
+        helper_payloads[name] = Path(__file__).with_name(name).read_bytes()
+        media_info['helper_sha256'] = hashlib.sha256(helper_payloads[name]).hexdigest()
     if args.lockscreen == 'on':
         helper_payloads.update(lockscreen.payloads())
     call_info = {'enabled': args.call_simulation == 'on'}
@@ -712,6 +720,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 serial.sendall(b'export N00_UI_STARTUP_GUARD=1\n')
             if args.startup_waits == 'ready':
                 serial.sendall(b'export N00_UI_READY_WAITS=1\n')
+            if args.media_library:
+                serial.sendall(b'export N00_UI_MEDIA_LIBRARY=1\n')
             if linux_on:
                 serial.sendall(b'export N00_UI_POLL_READINESS_FIRST=1\n')
             if systemui_on:
@@ -747,9 +757,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     boot_animation.signal(out / 'boot', 'play')
                 phase_command = phase
                 if phase == 'compositor' and early_home:
-                    # SDK power and Linux rendering have no guaranteed early
-                    # System UI window. Map real Home before requiring the root
-                    # ConfigureNotify guard; retain the complete animation gate.
+                    # Map real Home before checking the root ConfigureNotify
+                    # event and the rest of the animation gate.
                     start_home()
                     phase_command = 'compositor-report'
                 if phase == 'home' and args.startup_waits == 'ready':
@@ -774,6 +783,14 @@ def run_session(args, command, linux_on, live_bridge, parser):
                         lambda data: re.search(pattern, data) is not None, deadline)
                 serial_data = (out / "serial.log").read_bytes().replace(b"\r", b"")
                 status = int(re.findall(pattern, serial_data)[-1])
+                if args.media_library and phase == 'bootstrap' and status != 0:
+                    raise ValueError('original media credentials did not load; inspect the guest serial log')
+                if args.media_library and phase == 'final':
+                    owners = re.findall(rb'^N00_MEDIA_LIBRARY_READY ([1-9][0-9]*) ([1-9][0-9]*)$', serial_data, re.M)
+                    if status != 0 or len(owners) != 1:
+                        raise ValueError('original Tracker startup failed; inspect the guest serial log')
+                    store_pid, miner_pid = map(int, owners[0])
+                    media_info.update(store_pid=store_pid, miner_pid=miner_pid)
                 if phase == 'bootstrap' and browser_info['enabled']:
                     if status != 0:
                         raise ValueError('browser setup bootstrap failed')
@@ -950,6 +967,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     'clock': clock_info,
                     'input_method': keyboard_info,
                     'audio': audio_output.info if audio_output else {'enabled': False},
+                    'media_library': media_info,
                     'call_simulation': call_info,
                     'lockscreen': lock_control.info if lock_control else {'enabled': False},
                     'ca_certificates': ca_info,
@@ -1122,6 +1140,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 "clock": clock_info,
                 "input_method": keyboard_info,
                 "audio": audio_output.info if audio_output else {"enabled": False},
+                "media_library": media_info,
                 "ca_certificates": ca_info,
                 "browser": browser_info,
                 "compositor_animations": animation_info,

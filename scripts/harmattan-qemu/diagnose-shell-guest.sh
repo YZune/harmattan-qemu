@@ -52,6 +52,30 @@ case ${N00_UI_KEYBOARD:-0} in
 esac
 ulimit -l unlimited
 
+mount_original_media() {
+    media_path=/home/user/MyDocs
+    media_device=/dev/mmcblk0p1
+    # Retail mounts this noauto entry when internal storage becomes available.
+    # The rescue boot leaves it unmounted and Music treats it as USB shared.
+    test -b "$media_device" && test -d "$media_path" && test ! -L "$media_path" || return 0
+    awk -v device="$media_device" -v path="$media_path" '
+        $1 == device && $2 == path && $3 == "vfat" { found = 1 }
+        END { exit !found }
+    ' /etc/fstab || return 0
+    awk -v path="$media_path" '
+        $2 == path { found = 1 }
+        END { exit !found }
+    ' /proc/mounts && return 0
+    # Keep files stored in the underlying home directory visible.
+    if [ -n "$(ls -A "$media_path")" ]; then
+        printf 'N00_MYDOCS_MOUNT skipped: existing entries in %s\n' "$media_path"
+    elif mount "$media_path"; then
+        printf 'N00_MYDOCS_MOUNT mounted: %s at %s\n' "$media_device" "$media_path"
+    else
+        printf 'N00_MYDOCS_MOUNT unavailable: %s\n' "$media_device"
+    fi
+}
+
 start_audio_policy() {
     # Original ringtone previews wait for libresource grants before starting
     # GStreamer. Keep the original manager and rules in this private guest;
@@ -297,6 +321,15 @@ case ${1:-} in
         rm -f /var/run/dbus/pid /var/run/dbus/system_bus_socket /tmp/n00-shell-session-bus
         chown messagebus:messagebus /var/run/dbus
         dbus-daemon --system --nofork >/tmp/n00-shell-system-dbus.log 2>&1 &
+        if [ "${N00_UI_MEDIA_LIBRARY:-0}" = 1 ]; then
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                test -S /var/run/dbus/system_bus_socket && break
+                sleep 1
+            done
+            test -S /var/run/dbus/system_bus_socket
+            . /tmp/n00-ui-helpers/media-library-guest.sh
+            load_original_media_credentials
+        fi
         su user -c "$user_env dbus-daemon --session --nofork --address=unix:path=/tmp/n00-shell-session-bus >/tmp/n00-shell-session-dbus.log 2>&1 &"
         Xorg :9 -config /etc/X11/xorg.conf -noreset -br >/tmp/n00-shell-Xorg.log 2>&1 &
         for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -304,6 +337,7 @@ case ${1:-} in
             sleep 1
         done
         ls -l /var/run/dbus/system_bus_socket /tmp/n00-shell-session-bus /tmp/.X11-unix/X9
+        if [ -n "${N00_UI_AUDIO_SERVER:-}" ] || [ "${N00_UI_MEDIA_LIBRARY:-0}" = 1 ]; then mount_original_media; fi
         if [ -n "${N00_UI_AUDIO_SERVER:-}" ]; then start_audio_policy; fi
         if [ "${N00_UI_STARTUP_GUARD:-0}" = 1 ]; then
             mkdir -m 0755 /tmp/n00-startup-input
@@ -468,6 +502,11 @@ case ${1:-} in
         check_startup_input settled
         ;;
     final)
+        if [ "${N00_UI_MEDIA_LIBRARY:-0}" = 1 ]; then
+            # Let the desktop settle before the first media scan, with input still held.
+            . /tmp/n00-ui-helpers/media-library-guest.sh
+            start_original_media_library
+        fi
         printf '\nN00_GUEST_MEMORY_BEGIN\n'
         cat /proc/meminfo
         printf 'N00_GUEST_MEMORY_END\n'
@@ -475,7 +514,7 @@ case ${1:-} in
             printf '\nN00_SHELL_LOG /tmp/n00-shell-sysuid.log\n'
             tail -160 /tmp/n00-shell-sysuid.log
         fi
-        for file in /tmp/n00-shell-iphb.log /tmp/n00-shell-input-method.log /tmp/n00-shell-system-dbus.log /tmp/n00-shell-session-dbus.log /tmp/n00-shell-theme.log /tmp/n00-shell-compositor.log /tmp/n00-shell-home.log /var/log/Xorg.9.log; do
+        for file in /tmp/n00-shell-iphb.log /tmp/n00-shell-input-method.log /tmp/n00-shell-system-dbus.log /tmp/n00-shell-session-dbus.log /tmp/n00-media-aegis.log /tmp/n00-media-miner.log /tmp/n00-shell-theme.log /tmp/n00-shell-compositor.log /tmp/n00-shell-home.log /var/log/Xorg.9.log; do
             printf '\nN00_SHELL_LOG %s\n' "$file"
             tail -200 "$file" 2>/dev/null || true
         done

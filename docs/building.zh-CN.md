@@ -167,6 +167,7 @@ python3 scripts/create-local-launcher.py \
 | `HARMATTAN_UI_CA_CERTIFICATES` | `off`（默认）/ `host`；[所选 Python 的临时 CA 信任库](networking.zh-CN.md) |
 | `HARMATTAN_UI_BROWSER_MODE` | `original`（默认）/ `basic`；[关闭网页 JavaScript 的可选浏览模式](networking.zh-CN.md#可选基础网页模式)，要求 `user` 联网 |
 | `HARMATTAN_UI_AUDIO` | `off`（默认）/ `pulse`；使用 SDK 网络的[私有 CoreAudio 输出](audio.zh-CN.md) |
+| `HARMATTAN_UI_MEDIA_LIBRARY` | `off`（默认）/ `on`；在一次性 PR1.3 会话中启用[原版音乐库](audio.zh-CN.md#原版音乐库) |
 | `HARMATTAN_UI_STARTUP_WAITS` | `ready`（交互/usability/启动诊断默认）/ `fixed`（历史诊断默认） |
 | `HARMATTAN_UI_INPUT_ACTIVITY` | `on` / `off`；8 秒无输入后释放活动 |
 | `HARMATTAN_UI_SKIN` | `off`（源码默认）/ `frame`（代码绘制，发行版默认）/ `black`（需自行取得素材并重新构建） |

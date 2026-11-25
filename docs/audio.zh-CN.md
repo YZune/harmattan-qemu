@@ -26,12 +26,29 @@ HARMATTAN_UI_AUDIO=pulse sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-h
 
 启用声音的 UI 启动还会在打开应用前启动来宾原版 OHM 资源管理器。设置中的铃声预览必须先通过 `libresourceqt` 取得音频授权，才会启动 GStreamer 播放管线。启动器检查固定版本 OHM 可执行文件、存活进程，以及两项策略服务的实际归属；保留原版规则和库，服务无法就绪时明确报错。单独的 PCM/WAV 诊断不经过这项应用资源申请。
 
+启用声音时，启动器使用 `/etc/fstab` 中原有的 vfat 条目，把来宾的内部媒体分区挂载到空的 `/home/user/MyDocs`。原版音乐的文件打开入口可以播放该分区里的 MP3。
+
+## 原版音乐库
+
+在一次性 PR1.3 会话中启用原版媒体索引，再从桌面打开 **Music**。
+
+```sh
+HARMATTAN_UI_MEDIA_LIBRARY=on sh scripts/harmattan-qemu/run-arm64-ui.sh
+
+# 如需实际输出声音，同时启用私有音频通路。
+HARMATTAN_UI_MEDIA_LIBRARY=on HARMATTAN_UI_AUDIO=pulse sh scripts/harmattan-qemu/run-arm64-ui.sh
+```
+
+D-Bus 在启动会话总线时解析 Aegis 凭据名称。此模式先加载固件自带的 Aegis 配置并挂载 MyDocs。桌面稳定后，启动器启动原版 Tracker 服务和文件索引器，确认两个 D-Bus 服务的实际归属后再接受输入。此模式使用原版 D-Bus 策略和媒体数据库，默认关闭，适用于固定版本 PR1.3 救援会话中的媒体索引。
+
+把曲目放入客体的 `/home/user/MyDocs/Music`。如果已打开的 Music 未显示新曲目，等 Tracker 完成索引后重新打开。
+
 ## 覆盖范围
 
 [铃声验证记录](ringtone-validation.json)单独覆盖原版“设置 → 声音和振动 → 铃声 → Nokia tune”：原版 MP3 预览产生约 12.9 秒非静音 CoreAudio 输出，再次点击同一铃声后音频流停止。同时通过 294 项宿主测试和启用声音的 Home、Notes、键盘、计算器及切换回归。应用验证使用无窗口 QMP 点击，没有测量 Cocoa 实体输入或声学输出。
 
 实际结果见[声音验证记录](audio-validation.json)。分别记录原版 libpulse PCM、原版 GStreamer `filesrc → wavparse → audioconvert → audioresample → pulsesink` 和既有 UI 回归。输出 monitor 检查时长、频率、音量及双声道一致性，不能据此宣称声学质量或硬件延迟已达标。
 
-这条路径绕过客体尚不完整的 McBSP/DAC33/ALSA 硬件通路，不模拟物理扬声器路由、通话、蓝牙、麦克风或 Nokia 完整 PulseAudio 策略模块。显式连接零售 Unix socket、依赖 Nokia 策略扩展或缺失设备服务的应用仍可能失败。Nokia Music 界面、任意编解码器、长时间播放、设备切换和端到端听感需要分别验证。
+这条路径绕过客体尚不完整的 McBSP/DAC33/ALSA 硬件通路，不模拟物理扬声器路由、通话、蓝牙、麦克风或 Nokia 完整 PulseAudio 策略模块。显式连接零售 Unix socket、依赖 Nokia 策略扩展或缺失设备服务的应用仍可能失败。任意编解码器、长时间播放、设备切换和端到端听感需要分别验证。
 
 宿主模块参考 [PulseAudio CoreAudio 源码](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/modules/macosx/module-coreaudio-device.c)，可选依赖见 [Homebrew PulseAudio 配方](https://formulae.brew.sh/formula/pulseaudio)。
