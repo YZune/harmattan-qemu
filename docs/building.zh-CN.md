@@ -120,7 +120,7 @@ done
 
 ### 已准备主盘的内容
 
-研究布局为 MBR 磁盘，PR1.3 ext4 根文件系统位于第 2 分区，home 位于第 3 分区，以 `root=0xB302` 启动。盘内必须已安装 QEMU 救援 `preinit`、PR1.0 适配层和 UI 启动脚本。raw 容量须大于 0 且不超过 32 GiB；记录中的基线为稀疏 30 GiB 磁盘。
+研究布局为 MBR 磁盘，PR1.3 ext4 根文件系统位于第 2 分区，home 位于第 3 分区。原有研究命令用 `root=0xB302` 指定第 2 分区。Cocoa 就绪启动器可以等待同一分区以 `/dev/mmcblk0p2` 出现。盘内必须已安装 QEMU 救援 `preinit`、PR1.0 适配层和 UI 启动脚本。raw 容量须大于 0 且不超过 32 GiB。记录中的基线为稀疏 30 GiB 磁盘。
 
 这一阶段的源码辅助工具包括 `preinit-rescue.sh`、`scripts/build-pr13-qemu-ui-overlay.sh` 和 `apply-pr13-ui-overlay.sh`。overlay 构建需要上面列出的历史适配文件。应用脚本**只在派生的 Harmattan 客体内部运行**，会写入客体 `/usr`、`/lib` 及服务权限；不要在宿主机或真机上执行。它不会替你提取量产固件或组装磁盘分区。
 

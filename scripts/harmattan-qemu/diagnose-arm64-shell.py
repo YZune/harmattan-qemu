@@ -456,9 +456,10 @@ def run_session(args, command, linux_on, live_bridge, parser):
     ui_power.validate_configuration(args.power, system_ui=systemui_on,
         profile=args.profile, environment=os.environ, command=command)
     power_on = args.power == 'sdk-bme'
+    overlap_home = not linux_on and keyboard_on and args.startup_waits == 'ready'
     # SDK power, software rendering and the session with original media
     # credentials can first receive the root event when Home maps.
-    early_home = power_on or linux_on or (args.media_library and animations_on)
+    early_home = overlap_home or power_on or linux_on or (args.media_library and animations_on)
     if power_on and args.startup_waits != 'ready':
         parser.error('SDK BME requires ready startup checks')
     power_info = {'enabled': power_on, 'mode': args.power, 'full_services': False}
@@ -632,26 +633,29 @@ def run_session(args, command, linux_on, live_bridge, parser):
                         if any(marker in chunk for marker in display.FATAL):
                             raise RuntimeError('guest failure during performance measurement')
 
-            def capture(name):
+            def capture(name, *, parent=None, raw_only=False):
                 capture_started = time.monotonic()
-                # Freeze guest execution for a consistent PPM/PNG pair. Avoid
+                # Freeze guest execution for a consistent capture. Avoid
                 # resuming vCPUs inside a display-update coroutine nested in
                 # the legacy synchronous MMC/DMA path. Rendering/input between
                 # captures remains live; this does not repair MMC concurrency.
                 qmp.call('stop')
                 try:
-                    for ext in (('ppm',) if linux_on else ('ppm', 'png')):
+                    for ext in (('ppm',) if linux_on or raw_only else ('ppm', 'png')):
                         qmp.call('screendump', {'filename': str(out / f'{name}.{ext}'), 'format': ext})
-                    if linux_on:
+                    if linux_on and not raw_only:
                         linux_offscreen.export_png(out / f'{name}.ppm', out / f'{name}.png')
                 finally:
                     qmp.call('cont')
-                record_span('capture.' + name, capture_started,
-                    parent=('phases.home/home_settle' if name == 'home-readiness' else
-                            None if name in PHASES else 'diagnostic_probe'))
+                if parent is None and name not in PHASES:
+                    parent = 'diagnostic_probe'
+                record_span('capture.' + name, capture_started, parent=parent)
+
+            def serial_line_seen(marker):
+                return marker in (out / 'serial.log').read_bytes().replace(b'\r', b'').split(b'\n')[:-1]
 
             def wait_line(marker):
-                if marker in (out / "serial.log").read_bytes().replace(b"\r", b"").split(b"\n")[:-1]:
+                if serial_line_seen(marker):
                     return
                 display.wait_serial(serial, process, log,
                     lambda data: marker in data.split(b"\n")[:-1], deadline, checkpoint=checkpoint)
@@ -746,14 +750,29 @@ def run_session(args, command, linux_on, live_bridge, parser):
             record_span('guest_preparation', preparation_started)
             def start_home():
                 home_started = time.monotonic()
+                if args.boot_animation:
+                    boot_animation.signal(out / 'boot', 'play')
                 serial.sendall(b"printf '\\n'; sh /tmp/n00-shell-guest.sh home-start; printf '\\nN00_HOME_START_EXIT_%s\\nN00_HOME_START_DONE\\n' $?\n")
                 wait_line(b'N00_HOME_START_DONE')
                 if re.findall(rb'^N00_HOME_START_EXIT_(\d+)$', (out / 'serial.log').read_bytes().replace(b'\r', b''), re.M) != [b'0']:
                     raise ValueError('original Home did not finish window initialization')
                 record_span('service.home_start', home_started, parent='phases.' + phase)
+
+            def settle_home(parent, prerequisite=None):
+                def observe_home():
+                    # The comparison reads PPM. Skip PNG encoding during the
+                    # longer Cocoa observation while the input method starts.
+                    capture('home-readiness', parent=parent, raw_only=overlap_home)
+                    return raw_frame('home-readiness')
+
+                timings['home_settle'] = readiness.settle(observe_home,
+                    lambda a, b: guest_clock.compare_home_frames(a, b, systemui_on and clock_on)['content_equal'],
+                    desktop_frame, drain, prerequisite=prerequisite, startup_deadline=deadline)
+                timings['home_settle']['overlaps_input_method'] = prerequisite is not None
+
             for phase in PHASES:
                 phase_started = time.monotonic()
-                if phase == 'home' and args.boot_animation:
+                if phase == 'home' and args.boot_animation and args.startup_waits == 'fixed':
                     boot_animation.signal(out / 'boot', 'play')
                 phase_command = phase
                 if phase == 'compositor' and early_home:
@@ -764,12 +783,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 if phase == 'home' and args.startup_waits == 'ready':
                     if not early_home:
                         start_home()
-                    def observe_home():
-                        capture('home-readiness')
-                        return raw_frame('home-readiness')
-                    timings['home_settle'] = readiness.settle(observe_home,
-                        lambda a, b: guest_clock.compare_home_frames(a, b, systemui_on and clock_on)['content_equal'],
-                        desktop_frame, drain)
+                    if not overlap_home:
+                        settle_home('phases.home/home_settle')
                     phase_command = 'home-report'
                 serial.sendall(f"printf '\\nN00_SHELL_BEGIN_{phase}\\n'; sh /tmp/n00-shell-guest.sh {phase_command}; printf '\\nN00_SHELL_PHASE_{phase}_%s\\n' $?\n".encode())
                 pattern = rb"(?:^|\n)N00_SHELL_PHASE_" + phase.encode() + rb"_(\d+)\n"
@@ -849,12 +864,23 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 if phase == 'compositor' and keyboard_on:
                     ime_started = time.monotonic()
                     serial.sendall(b"sh /tmp/n00-shell-guest.sh input-method; printf '\\nN00_IME_START_EXIT_%s\\n' $?; printf '\\nN00_IME_START_DONE\\n'\n")
-                    wait_line(b'N00_IME_START_DONE')
+                    if overlap_home:
+                        def input_method_finished():
+                            if not serial_line_seen(b'N00_IME_START_DONE'):
+                                return False
+                            record_span('service.input_method_start', ime_started,
+                                        parent='service.home_and_input_method')
+                            return True
+
+                        settle_home('service.home_and_input_method', input_method_finished)
+                    else:
+                        wait_line(b'N00_IME_START_DONE')
                     ime_data = (out/'serial.log').read_bytes().replace(b'\r',b'')
                     if re.findall(rb'^N00_IME_START_EXIT_(\d+)$', ime_data, re.M) != [b'0']:
                         raise ValueError('original input method did not start')
                     keyboard_info['startup'] = keyboard.validate_serial(ime_data, minimum_reports=1)
-                    record_span('service.input_method_start', ime_started)
+                    record_span('service.home_and_input_method' if overlap_home
+                                else 'service.input_method_start', ime_started)
             if power_on:
                 ui_power.run_phase(serial, wait_line, out, 'settled', power_info)
             runtime_validation_started = time.monotonic()

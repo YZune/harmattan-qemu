@@ -120,7 +120,7 @@ Keep these environment selections for the build and run commands. The separate p
 
 ### What a prepared disk contains
 
-The research layout uses an MBR disk with the PR1.3 ext4 root on partition 2 and home data on partition 3, booted with `root=0xB302`. The disk must contain the QEMU rescue `preinit` and the applied PR1.0 adaptation plus UI startup scripts. Raw capacity must be nonzero and at most 32 GiB; the recorded baseline is a sparse 30 GiB disk.
+The research layout uses an MBR disk with the PR1.3 ext4 root on partition 2 and home data on partition 3. The original research commands address partition 2 as `root=0xB302`. The Cocoa readiness launcher can wait for the same partition as `/dev/mmcblk0p2`. The disk must contain the QEMU rescue `preinit` and the applied PR1.0 adaptation plus UI startup scripts. Raw capacity must be nonzero and at most 32 GiB. The recorded baseline is a sparse 30 GiB disk.
 
 The source helpers for this stage are `preinit-rescue.sh`, `scripts/build-pr13-qemu-ui-overlay.sh`, and `apply-pr13-ui-overlay.sh`. The overlay builder requires the extracted historical adaptation files above. The apply script runs **inside a derived Harmattan guest only**: it writes guest `/usr`, `/lib`, and service permissions. Do not execute it against the host or a physical phone. It does not extract retail firmware or assemble the disk's partitions for you.
 

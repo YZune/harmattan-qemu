@@ -336,9 +336,15 @@ if ! cp -c "$raw" "$run_root/pr13-backing.raw"; then
 fi
 "$bin_root/qemu-img" create -q -f qcow2 -F raw -b "$run_root/pr13-backing.raw" "$run_root/pr13-32g.qcow2" 32G
 echo "Native UI run artifacts: $run_root"
+root_options='root=0xB302 rootfstype=ext4 rw rootdelay=2'
+if [ "$startup_waits:$call_simulation" = ready:off ]; then
+    # Resolve the same MMC partition when its device name is available.
+    # Call simulation's guest identity guard expects the numeric boot argument.
+    root_options='root=/dev/mmcblk0p2 rootfstype=ext4 rw rootwait'
+fi
 set -- "$qemu_binary" -M n00-port-spike \
     -name "$qemu_name" -kernel "$kernel" \
-    -append "init=/sbin/preinit root=0xB302 rootfstype=ext4 rw rootdelay=2 $idle_arg console=ttyS0,115200n8 omap3_die_id" \
+    -append "init=/sbin/preinit $root_options $idle_arg console=ttyS0,115200n8 omap3_die_id" \
     -drive "if=sd,format=qcow2,file=$run_root/pr13-32g.qcow2" \
     -snapshot -display "$display" -rotate "$rotation" -no-reboot
 if [ "$network" = user ]; then
