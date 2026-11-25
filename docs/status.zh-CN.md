@@ -2,6 +2,8 @@
 
 [English](status.md)
 
+全新 Cocoa 构建支持通过现有 guest 触摸路径进行[双指横向与纵向滚动](trackpad.zh-CN.md)。[验证记录](trackpad-validation.json)包含实际执行的 547 项宿主测试（另跳过 6 项）、全新原生构建、原始应用回归、经系统路由的 Cocoa 手势探针、抬起后的 guest 惯性，以及用户在这台 Mac 上确认的实体触控板行为。这不代表输入延迟测量或其他设备兼容性验证。
+
 [启动链输入与 GP 寄存器工作](boot-chain.zh-CN.md)恢复 CONTROL_STATUS，并在私有准备路径中保留 109 个原版非 rootfs 载荷。可选 GP 缓存监控器及 UART 地址修复已使原版冷加载器推进到缺失的 ROM 函数表；完整 ROM/BB5 执行与安全启动仍受阻。
 
 

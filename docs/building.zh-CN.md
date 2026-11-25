@@ -19,10 +19,10 @@
 
 ## 1. 主机工具
 
-安装 Xcode Command Line Tools，并准备 Python 3.12、Ninja、pkg-config、GLib、Pixman、libslirp 和原生 C 编译器。Homebrew 用户可安装缺少的工具：
+安装 Xcode Command Line Tools，并准备 Python 3.12、Ninja、pkg-config、GLib、Pixman、libslirp、libpng（用于客体诊断截图）和原生 C 编译器。Homebrew 用户可安装缺少的工具：
 
 ```sh
-brew install python@3.12 ninja pkgconf glib pixman libslirp
+brew install python@3.12 ninja pkgconf glib pixman libslirp libpng
 export PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
 ```
 
@@ -139,6 +139,8 @@ sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-diagnostic
 
 正常交互开启 WFI、输入驱动活动声明、原版键盘与动画及显示交接；splash 保持关闭。
 
+全新 Cocoa 交互构建支持[双指横向和纵向滚动](trackpad.zh-CN.md)，手势识别与惯性仍由 guest 处理。
+
 如需 Finder 快捷入口，可为已验证的构建和工具生成被 Git 忽略的 `artifacts/local/Run N9.command`。以下示例显式启用联网、CoreAudio 输出（先安装 PulseAudio），以及所选 Python 的 HTTPS CA 信任库：
 
 ```sh
@@ -171,6 +173,7 @@ python3 scripts/create-local-launcher.py \
 | `HARMATTAN_UI_LOCKSCREEN` | `on`（交互默认）／`off`；[原版待机时钟、锁屏与外壳侧键](lockscreen.zh-CN.md) |
 | `HARMATTAN_UI_CALL_LOCKSCREEN` | `off`（默认）／`on`；要求同时启用来电模拟与锁屏，见[锁屏来电](call-simulation.zh-CN.md#锁屏来电) |
 | `HARMATTAN_UI_KEYBOARD` | `on` / `off` |
+| `HARMATTAN_UI_TRACKPAD` | `on`（默认）/ `off`；[Cocoa 双指触摸滚动](trackpad.zh-CN.md) |
 | `HARMATTAN_UI_BOOT_ANIMATION` | `on`（交互默认）/ `off`（直接显示启动过程）；需要重新构建 Cocoa interaction |
 | `HARMATTAN_UI_HANDOFF` | `on` / `off` |
 | `HARMATTAN_UI_RUNTIME` | `responsive`（默认）/ `legacy`（诊断对照） |

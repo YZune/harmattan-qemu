@@ -19,10 +19,10 @@ For the supported original SDK installer and PR1.3 firmware, [Get guest inputs](
 
 ## 1. Host tools
 
-Install Xcode Command Line Tools and provide Python 3.12, Ninja, pkg-config, GLib, Pixman, libslirp, and a native C compiler. Homebrew users can install missing tools with:
+Install Xcode Command Line Tools and provide Python 3.12, Ninja, pkg-config, GLib, Pixman, libslirp, libpng (for guest diagnostic screenshots), and a native C compiler. Homebrew users can install missing tools with:
 
 ```sh
-brew install python@3.12 ninja pkgconf glib pixman libslirp
+brew install python@3.12 ninja pkgconf glib pixman libslirp libpng
 export PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
 ```
 
@@ -139,6 +139,8 @@ By default the launcher builds helpers as needed, creates a private APFS clone p
 
 Normal interaction enables WFI, input-driven activity, the original keyboard and animations, and display handoff. Splash stays disabled.
 
+Fresh Cocoa interaction builds support [two-finger horizontal and vertical scrolling](trackpad.md), with gesture recognition and inertia retained in the guest.
+
 For a Finder shortcut, generate an ignored `artifacts/local/Run N9.command` with your verified build and tools. This example explicitly enables networking, CoreAudio output (install PulseAudio first), and the selected Python's CA trust store for HTTPS:
 
 ```sh
@@ -171,6 +173,7 @@ Useful overrides:
 | `HARMATTAN_UI_LOCKSCREEN` | `on` (interactive default) / `off`; [original standby clock, lock screen and shell side key](lockscreen.md) |
 | `HARMATTAN_UI_CALL_LOCKSCREEN` | `off` (default) / `on`; requires call simulation and lockscreen, see [locked incoming calls](call-simulation.md#locked-incoming-calls) |
 | `HARMATTAN_UI_KEYBOARD` | `on` / `off` |
+| `HARMATTAN_UI_TRACKPAD` | `on` (default) / `off`; [Cocoa two-finger touch scrolling](trackpad.md) |
 | `HARMATTAN_UI_BOOT_ANIMATION` | `on` (interactive default) / `off` (show startup directly); requires a fresh Cocoa interaction build |
 | `HARMATTAN_UI_HANDOFF` | `on` / `off` |
 | `HARMATTAN_UI_RUNTIME` | `responsive` (default) / `legacy` (diagnostic comparison) |

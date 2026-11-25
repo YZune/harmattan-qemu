@@ -102,6 +102,10 @@ fi
 case "$skin" in black|frame|off) ;; *) echo 'HARMATTAN_UI_SKIN must be black, frame or off' >&2; exit 2 ;; esac
 N00_COCOA_N9_SKIN=$skin
 export N00_COCOA_N9_SKIN
+trackpad=${HARMATTAN_UI_TRACKPAD:-on}
+case "$trackpad" in on|off) ;; *) echo 'HARMATTAN_UI_TRACKPAD must be on or off' >&2; exit 2 ;; esac
+N00_COCOA_TRACKPAD=$trackpad
+export N00_COCOA_TRACKPAD
 keyboard=${HARMATTAN_UI_KEYBOARD:-}
 if [ -z "$keyboard" ]; then
     case "$mode" in interactive|--startup-headless-diagnostic|--usability-diagnostic|--usability-headless-diagnostic) keyboard=on ;; *) keyboard=off ;; esac
@@ -389,7 +393,11 @@ case "$mode" in
         if [ "$handoff" = on ]; then echo 'Real-pixel compositor handoff enabled.'; fi
         echo "Runtime: $runtime; CPU idle: $idle; input activity: $runtime_activity; original keyboard: $keyboard."
         if [ "$skin" = black ]; then echo 'Black N9 artwork by Livven: glass supports edge swipes; drag the outer body to move. HARMATTAN_UI_SKIN=off disables it.'; fi
-        echo 'Left-button drag scrolls Home.'
+        if [ "$trackpad" = on ]; then
+            echo 'Two-finger swipe or left-button drag scrolls Home.'
+        else
+            echo 'Left-button drag scrolls Home.'
+        fi
         if [ "$keyboard" = on ]; then echo 'Focused text fields use the original on-screen keyboard.'; fi
         if [ -n "$user_profile" ]; then
             echo 'Close QEMU or press Ctrl-C after READY; saved files persist in the selected profile.'

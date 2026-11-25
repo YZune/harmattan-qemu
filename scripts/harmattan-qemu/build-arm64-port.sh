@@ -113,6 +113,10 @@ fi
     control_patch="$port_root/qemu-9.1.3-n00-control-status.patch"
     gp_monitor_patch="$port_root/qemu-9.1.3-n00-gp-cache-monitor.patch"
     uart_patch="$port_root/qemu-9.1.3-n00-uart-offset.patch"
+    trackpad_patch="$port_root/qemu-9.1.3-n00-trackpad.patch"
+    if [ "$mode" = --cocoa-interaction ] && git apply --reverse --check "$trackpad_patch" >/dev/null 2>&1; then
+        git apply --reverse "$trackpad_patch"
+    fi
     if [ "$mode" = --cocoa-interaction ] && git apply --reverse --check "$uart_patch" >/dev/null 2>&1; then
         git apply --reverse "$uart_patch"
     fi
@@ -343,6 +347,9 @@ fi
         cp "$port_root/n00-gp-cache-monitor.h" hw/arm/n00-gp-cache-monitor.h
         git apply --check "$uart_patch"
         git apply "$uart_patch"
+        git apply --check "$trackpad_patch"
+        git apply "$trackpad_patch"
+        cp "$port_root/n00-trackpad.h" ui/n00-trackpad.h
     fi
     if [ "$host" = Linux:x86_64 ]; then
         git apply --check "$linux_patch"

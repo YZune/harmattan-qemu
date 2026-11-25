@@ -519,6 +519,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     boot_info = {'enabled': False}
     boot_environment = {}
+    if args.interactive and not linux_on:
+        boot_environment['N00_COCOA_TRACKPAD_READY'] = str(out / 'trackpad-ready')
     lock_control = lockscreen.Control(out) if args.lockscreen == 'on' else None
     if lock_control:
         boot_environment.update(lock_control.environment())
@@ -969,9 +971,13 @@ def run_session(args, command, linux_on, live_bridge, parser):
                                  transport='QMP stdio; serial private FIFOs',
                                  linux_systemui_polling_budget=args.systemui_attempts)
                 (out / 'ready.json').write_text(json.dumps(ready, indent=2) + '\n')
+                if not linux_on:
+                    (out / 'trackpad-ready').write_text('ready\n')
                 print(f'READY: original Home; input enabled. Evidence: {out}', flush=True)
                 if not linux_on:
-                    print('Left-button drag to scroll; close QEMU or Ctrl-C to stop. ' +
+                    gesture_hint = ('Two-finger swipe or left-button drag' if
+                                    os.environ.get('N00_COCOA_TRACKPAD') != 'off' else 'Left-button drag')
+                    print(gesture_hint + ' to scroll; close QEMU or Ctrl-C to stop. ' +
                           ('Saved files persist in the private profile.' if profile_session else 'Snapshot writes are discarded.'), flush=True)
                 # Keep serial/QMP pipes drained while Cocoa owns user interaction.
                 # This is the launcher lifecycle, not a background monitoring task.

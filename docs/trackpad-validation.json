@@ -1,0 +1,261 @@
+{
+  "date": "2026-11-10",
+  "base_commit": "fc00d674647ef9c20df07cef13fcf548b8b9503b",
+  "scope": "Cocoa direct two-finger scroll phases translated through existing guest touchscreen input; original guest gesture recognition and inertia. No multi-touch hardware emulation, FPS or latency claim.",
+  "reference": {
+    "url": "https://github.com/NEORUAA/HyperOS-AVD/blob/main/native/emulator_srgb.m",
+    "git_blob": "753b104977cbbb06756a1fca406e9cf20e6faa5b",
+    "use": "Design reference; independent integration in maintained QEMU source."
+  },
+  "host": {
+    "os": "macOS 27.2 (26B123)",
+    "architecture": "arm64",
+    "compiler": "Apple clang 21.0.0 (clang-2100.4.1.1)",
+    "python": "3.12.16",
+    "renderer": "Apple M5 Max"
+  },
+  "source_sha256": {
+    "ports/qemu-n00/n00-trackpad.h": "28f358c4afc96b1b6b89add15d21ea4b5842cb89ed6605d402e3136b6f20c4ba",
+    "ports/qemu-n00/qemu-9.1.3-n00-trackpad.patch": "f9d7675e9477db4ae75fb50f447298ea2ca7a118385ad92d71c933bd535e6196",
+    "scripts/harmattan-qemu/build-arm64-port.sh": "f4ac495e1d34d093bc630f1f8dbb73e3fd7aeba4a6a5ac92878f3d3a2910dcee",
+    "scripts/harmattan-qemu/run-arm64-ui.sh": "55e732aed3215bd7e09e4ca0006e47d46795511170fbc7fcdceae6b826e44dd6",
+    "scripts/harmattan-qemu/diagnose-arm64-shell.py": "7128cfdde8ffa92530075c83868a23cfd7eac4598d54e774775b6506351733c2",
+    "scripts/harmattan-qemu/tests/test_cocoa_trackpad.py": "b81e4f21a6c5e291ea54c7754fcb2d8b6ebc5908110fcccd04d5f0062365b650",
+    "scripts/harmattan-qemu/tests/trackpad-host.m": "9ef6f842e22cca8b74dfda2d3d5ecfd09747e2d92258d3c5c08cc4560abccad7",
+    "scripts/harmattan-qemu/tests/post-trackpad-events.m": "8f9e717e2be42a5d7550556622699eac37b85e262be71e1212cbe035ca4e3d38"
+  },
+  "guest": {
+    "kernel_sha256": "4eade6a330b7e01d6dafe8cf22ad5b3c5024c09776036f5329604c03b302546e",
+    "source": "Prepared pinned original SDK/PR1.3 media, existing private guest-from-original-media inputs",
+    "storage": "Independent disposable snapshots; no user profile",
+    "rotation": 270,
+    "surface_size": [
+      480,
+      864
+    ],
+    "network": "off",
+    "audio": "off"
+  },
+  "checks": {
+    "host_tests": {
+      "status": "PASS",
+      "command": "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
+      "discovered": 553,
+      "executed": 547,
+      "skipped": 6,
+      "native_trackpad_scenarios": 14,
+      "scope": "Phases, scaling, stationary fingers, edge clamping, cancellation, resize, focus, readiness, physical-button conflicts, wheel fallback, hit tests, invalid deltas and disable switch."
+    },
+    "native_graphics": {
+      "status": "PASS",
+      "command": "python3 -B scripts/harmattan-qemu/smoke-dgles-host.py --workspace \"$HARMATTAN_DGLES_WORKSPACE\"",
+      "gles1_runs": 2,
+      "gles2_runs": 2,
+      "renderer": "Apple M5 Max"
+    },
+    "clean_build": {
+      "status": "PASS",
+      "commands": [
+        "sh scripts/harmattan-qemu/build-dgles2-host.sh",
+        "sh scripts/harmattan-qemu/build-arm64-port.sh --cocoa-interaction"
+      ],
+      "fresh_dgles_source": true,
+      "fresh_qemu_source": true,
+      "qemu": "9.1.3",
+      "png_enabled": true,
+      "plain_binary_sha256": "75cfb1f20ab0eb928f50fb431de1f3864ba507739097ae721a75014f699adf0c",
+      "app_binary_sha256": "ef15083cb7c08d35c96ad2d1a9c935ebb1ee08338402e7ed5e2211c53c5e025f",
+      "runtime_copy_byte_identical": true
+    },
+    "bounded_cocoa_guest": {
+      "status": "PASS",
+      "command": "HARMATTAN_UI_SKIN=frame sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-diagnostic",
+      "run": "run.xeMHMi/ui",
+      "qemu_sha256": "75cfb1f20ab0eb928f50fb431de1f3864ba507739097ae721a75014f699adf0c",
+      "runner_sha256": "3e341124e856370520d88f3f4df59b85d84868b7468e9b090076e3539f591c2b",
+      "original_home": true,
+      "notes_and_maliit": true,
+      "calculator_2_plus_3_equals_5": true,
+      "calculator_edge_returns": 2,
+      "same_calculator_instance_resumed": true,
+      "transitions_and_keyboard_motion": true,
+      "host": {
+        "clean": true,
+        "warnings": [],
+        "gpu_contexts": 3,
+        "known_guest_api_defects": [
+          "client 2: original eglTerminate repeats with NULL, correctly rejected"
+        ],
+        "compiles": 9,
+        "links": 6,
+        "uploads": 141,
+        "draws": 578,
+        "calls": 15462,
+        "swaps": 168,
+        "rejects": 0,
+        "faults": 0,
+        "workers_joined": true
+      },
+      "exit_code": 0,
+      "scope": "Actual Cocoa window with existing QMP-driven guest regression; separate from the AppKit scroll probe."
+    },
+    "cocoa_scroll_runtime": {
+      "status": "PASS",
+      "command": "HARMATTAN_UI_SKIN=frame N00_COCOA_TRACKPAD_TRACE=\"$NEW_TRACE_FILE\" sh scripts/harmattan-qemu/run-arm64-ui.sh",
+      "run": "run.AXfcSl/ui",
+      "qemu_sha256": "ef15083cb7c08d35c96ad2d1a9c935ebb1ee08338402e7ed5e2211c53c5e025f",
+      "runner_sha256": "7128cfdde8ffa92530075c83868a23cfd7eac4598d54e774775b6506351733c2",
+      "ready_and_original_startup_guard": true,
+      "probe_compile": "clang -Wall -Wextra -Werror -framework Cocoa scripts/harmattan-qemu/tests/post-trackpad-events.m -o \"$PROBE\"",
+      "input": "Synthetic, system-routed CoreGraphics events; foreground PID and normal-window ownership checked before each event",
+      "cases": {
+        "vertical_down_with_host_momentum": {
+          "status": "PASS",
+          "trace_sequence": 2,
+          "down": 1,
+          "move": 15,
+          "up": 1,
+          "host_momentum_suppressed": 9
+        },
+        "vertical_up": {
+          "status": "PASS",
+          "trace_sequence": 3,
+          "down": 1,
+          "move": 15,
+          "up": 1
+        },
+        "horizontal_left": {
+          "status": "PASS",
+          "trace_sequence": 9,
+          "down": 1,
+          "move": 18,
+          "up": 1
+        },
+        "horizontal_right": {
+          "status": "PASS",
+          "trace_sequence": 10,
+          "down": 1,
+          "move": 18,
+          "up": 1
+        },
+        "cancel": {
+          "status": "PASS",
+          "trace_sequence": 11,
+          "down": 1,
+          "move": 8,
+          "up": 1
+        },
+        "focus_loss": {
+          "status": "PASS",
+          "trace_sequence": 12,
+          "down": 1,
+          "move": 8,
+          "up": 1
+        },
+        "glass_edge_return": {
+          "status": "PASS",
+          "trace_sequence": 14,
+          "down": 1,
+          "move": 160,
+          "up": 1
+        }
+      },
+      "horizontal_observation": "Applications -> original empty multitasking view -> applications",
+      "edge_observation": "Original Calculator -> Home via full left-glass swipe; ordinary Cocoa click opened Calculator",
+      "live_host": {
+        "clean": true,
+        "warnings": [],
+        "gpu_contexts": 3,
+        "known_guest_api_defects": [
+          "client 2: original eglTerminate repeats with NULL, correctly rejected"
+        ],
+        "shutdown_summary_pending": true
+      },
+      "session": "Left running for user interaction; this interactive session has no shutdown acceptance. Bounded guest run separately verified joined workers.",
+      "trace_sha256": "28987dfaa98f51a00dc57d67fc4697bc4eefb6e8278d462cff7da947efacfc3e",
+      "private_capture_sha256": {
+        "vertical-down-before.png": "f9100cfff72e11537d6b612b1b6186d15122d9fa37a826474506f092d589f429",
+        "vertical-down-after-00.png": "74231136cab06545148f99162be97cd89fc66eed0da53d126a4732c011c78fb5",
+        "vertical-down-after-05.png": "ef02a4e02e578eb13156b21060888cf39f56ee1f112c5ef9366ef44331102220",
+        "vertical-up-confirmed-before.png": "d9c6abda89be37d01b651788140be7d67f4da0f21fd12107c8cc85fd908cbbd1",
+        "vertical-up-confirmed-after-15.png": "f35c6e7ab36104563d89d4e92b94b24f3611f9f0a5d6a8615825b2d22811c02a",
+        "horizontal-left-isolated-before.png": "33ea90a563a0c12d5f95098a2a8241419e715cfa1ef1e0882731cc2082e36103",
+        "horizontal-left-isolated-after-15.png": "310526f9ca2ab978856b767349fe16aafeedb7f849e6d07c2b2e4c4f1c5cffbe",
+        "horizontal-right-isolated-after-15.png": "2f0d813bb94792a5f4ab5f6fa3bdf9011c496a667270d6c88c8cd8996faead19",
+        "edge-return-slow-before.png": "f4f907007bb8def826d0279ce4ad734a6c4f0a3a9a300c17b7d418f13f3db427",
+        "edge-return-slow-after-15.png": "d3520b84c94b539cbe7d32dd92dc9a647b44743300f728f07ab81b2f63a10cbb"
+      }
+    },
+    "guest_inertia": {
+      "status": "PASS",
+      "trace_sequence": 2,
+      "touch_down_count": 1,
+      "touch_up_count": 1,
+      "host_momentum_events_consumed": 9,
+      "touch_moves_after_release": 0,
+      "samples": [
+        {
+          "image": "vertical-down-after-00.png",
+          "seconds_after_touch_up": 0.170879,
+          "vertical_translation_pixels": 0,
+          "sum_mean_rgb_error": 0.0,
+          "sha256": "74231136cab06545148f99162be97cd89fc66eed0da53d126a4732c011c78fb5"
+        },
+        {
+          "image": "vertical-down-after-01.png",
+          "seconds_after_touch_up": 0.255309,
+          "vertical_translation_pixels": 36,
+          "sum_mean_rgb_error": 0.0,
+          "sha256": "8ebcb941498802a8f065aa6a6080344888480e4648950b6d16cf824192fe943f"
+        },
+        {
+          "image": "vertical-down-after-02.png",
+          "seconds_after_touch_up": 0.336293,
+          "vertical_translation_pixels": 69,
+          "sum_mean_rgb_error": 0.0,
+          "sha256": "379ad68d8e9746e2b0f7d0ee831ebc42455f9635fc37d5ed2b79f9080fbb2dde"
+        },
+        {
+          "image": "vertical-down-after-03.png",
+          "seconds_after_touch_up": 0.416762,
+          "vertical_translation_pixels": 98,
+          "sum_mean_rgb_error": 0.0,
+          "sha256": "06fd9b6cc64e976657ad29c0189ec5d65221124f6cd9ceb74bcfb3515c5d08d9"
+        },
+        {
+          "image": "vertical-down-after-04.png",
+          "seconds_after_touch_up": 0.497679,
+          "vertical_translation_pixels": 125,
+          "sum_mean_rgb_error": 0.215048,
+          "sha256": "c2340c49955ab9b7e3dce47c4bc321f93f10241ceecc3607f1a3548573a8f0d5"
+        },
+        {
+          "image": "vertical-down-after-05.png",
+          "seconds_after_touch_up": 0.579211,
+          "vertical_translation_pixels": 149,
+          "sum_mean_rgb_error": 0.215048,
+          "sha256": "ef02a4e02e578eb13156b21060888cf39f56ee1f112c5ef9366ef44331102220"
+        }
+      ],
+      "method": "Translate list-body region x=20..450, y=210..620 against the first post-release capture, excluding statusbar and scrollbar. Successive ~80 ms samples moved by 36, 33, 29, 27 and 24 pixels after release, with no new touch motion.",
+      "scope": "Observed guest content continues and decelerates after release. QMP screenshot request times are not display presentation times, FPS or physical input latency."
+    },
+    "physical_trackpad": {
+      "status": "PASS_USER_REPORTED",
+      "observation": "User tried the running Cocoa app and confirmed horizontal paging, vertical direction and lift-off inertia: 都正常.",
+      "scope": "User report on this host/session; not an instrumented latency measurement or cross-device acceptance."
+    }
+  },
+  "retained_nonpassing_attempts": [
+    "An initial build without libpng failed at the first diagnostic PNG capture. Installed libpng, documented it and completed a new source build and passing run.",
+    "Launching the app from the macOS per-user temporary directory emitted a sandbox-extension warning and failed the unchanged strict host gate. A byte-identical copy under the local artifact directory passed normal startup and live host validation.",
+    "Direct-PID scroll posting produced no touch; the final probe uses guarded system routing. No pass is attributed to the failed transport.",
+    "The first horizontal probe overlapped user physical scrolling and was excluded. Isolated left/right probes passed after the user paused input.",
+    "A coarse 348-pixel edge drag did not return Calculator. The full approximately 429-pixel edge swipe passed; no gesture thresholds or original guest code were changed."
+  ],
+  "limits": [
+    "Physical wheels and alternate natural-scrolling settings were not manually exercised; native fallback/coordinate tests cover their contracts.",
+    "This is one-touch gesture translation, not pinch, rotate or multi-finger guest hardware.",
+    "No Linux trackpad acceptance or packaged release update."
+  ]
+}

@@ -2,6 +2,8 @@
 
 [简体中文](status.zh-CN.md)
 
+Fresh Cocoa builds support [two-finger horizontal and vertical scrolling](trackpad.md) through the existing guest touch path. The [validation record](trackpad-validation.json) covers 547 executed host tests (six skipped), a clean native build, original application regression, system-routed Cocoa gesture probes, post-release guest inertia and user-confirmed physical trackpad behavior on this Mac. It does not establish input latency or other-device compatibility.
+
 The [boot-chain input and GP register work](boot-chain.md) restores CONTROL_STATUS and preserves 109 original non-rootfs payloads in a private preparation path. An opt-in GP cache monitor and UART offset repair now advance the original cold loader to its absent ROM function table; full ROM/BB5 execution and secure boot remain blocked.
 
 

@@ -1,0 +1,148 @@
+diff --git a/ui/cocoa.m b/ui/cocoa.m
+--- a/ui/cocoa.m
++++ b/ui/cocoa.m
+@@ -24,6 +24,7 @@
+ 
+ #include "qemu/osdep.h"
+ #include "n00-storage-shutdown.h"
++#include "n00-trackpad.h"
+ 
+ #import <Cocoa/Cocoa.h>
+ #import <QuartzCore/QuartzCore.h>
+@@ -350,7 +351,7 @@
+     QemuCocoaView
+  ------------------------------------------------------
+ */
+-@interface QemuCocoaView : NSView
++@interface QemuCocoaView : NSView <N00TrackpadTarget>
+ {
+     QEMUScreen screen;
+     pixman_image_t *pixman_image;
+@@ -365,6 +366,7 @@
+     BOOL isMouseGrabbed;
+     BOOL isAbsoluteEnabled;
+     BOOL n00SkinTouchActive; /* keep an edge swipe captured until release */
++    N00Trackpad *n00Trackpad;
+     CFMachPortRef eventsTap;
+     CGColorSpaceRef colorspace;
+     CALayer *cursorLayer;
+@@ -384,6 +386,7 @@
+ - (BOOL) isMouseGrabbed;
+ - (QEMUScreen) gscreen;
+ - (void) raiseAllKeys;
++- (void) cancelTrackpad;
+ @end
+ 
+ QemuCocoaView *cocoaView;
+@@ -420,6 +423,7 @@
+                                            owner:self
+                                         userInfo:nil];
+ 
++        n00Trackpad = [[N00Trackpad alloc] initWithView:self];
+         [self addTrackingArea:trackingArea];
+         [trackingArea release];
+         screen.width = frameRect.size.width;
+@@ -451,6 +455,7 @@
+         CFRelease(eventsTap);
+     }
+ 
++    [n00Trackpad release];
+     CGColorSpaceRelease(colorspace);
+     [cursorLayer release];
+     cursor_unref(cursor);
+@@ -470,6 +475,12 @@
+ - (BOOL)mouseDownCanMoveWindow
+ {
+     return n00_n9_skin ? NO : [super mouseDownCanMoveWindow];
++}
++
++- (void) viewWillMoveToWindow:(NSWindow *)newWindow
++{
++    [n00Trackpad cancel];
++    [super viewWillMoveToWindow:newWindow];
+ }
+ 
+ - (void) viewDidMoveToWindow
+@@ -709,6 +720,7 @@
+ 
+ - (void) updateBounds
+ {
++    [n00Trackpad cancel];
+     [self setBoundsSize:NSMakeSize(screen.width, screen.height)];
+ }
+ 
+@@ -788,6 +800,7 @@
+     int h = pixman_image_get_height(image);
+ 
+     if (w != screen.width || h != screen.height) {
++        [n00Trackpad cancel];
+         // Resize before we trigger the redraw, or we'll redraw at the wrong size
+         COCOA_DEBUG("switchSurface: new size %d x %d\n", w, h);
+         screen.width = w;
+@@ -905,6 +918,12 @@
+ 
+ - (bool) handleEvent:(NSEvent *)event
+ {
++    BOOL enabled = allow_events && isAbsoluteEnabled && bool_with_bql(^{
++        return (bool)(runstate_is_running() && qemu_console_is_graphic(dcl.con));
++    });
++    if ([n00Trackpad handleEvent:event enabled:enabled buttons:[NSEvent pressedMouseButtons]]) {
++        return true;
++    }
+     return bool_with_bql(^{
+         return [self handleEventLocked:event];
+     });
+@@ -1141,6 +1160,29 @@
+     }
+ }
+ 
++- (void) cancelTrackpad
++{
++    [n00Trackpad cancel];
++}
++
++- (void)n00TrackpadMouseEvent:(NSEvent *)event
++{
++    switch ([event type]) {
++    case NSEventTypeLeftMouseDown:
++        if (!isMouseGrabbed) [self grabMouse];
++        [self mouseDown:event];
++        break;
++    case NSEventTypeLeftMouseDragged:
++        [self mouseDragged:event];
++        break;
++    case NSEventTypeLeftMouseUp:
++        [self mouseUp:event];
++        break;
++    default:
++        break;
++    }
++}
++
+ - (void) handleMouseEvent:(NSEvent *)event button:(InputButton)button down:(bool)down
+ {
+     if (!isMouseGrabbed) {
+@@ -1281,6 +1323,7 @@
+ 
+ - (void) ungrabMouse
+ {
++    [n00Trackpad cancel];
+     COCOA_DEBUG("QemuCocoaView: ungrabMouse\n");
+ 
+     if (qemu_name)
+@@ -1303,6 +1346,7 @@
+         return;
+     }
+ 
++    [n00Trackpad cancel];
+     isAbsoluteEnabled = tIsAbsoluteEnabled;
+ 
+     if (isMouseGrabbed) {
+@@ -1627,6 +1671,7 @@
+ /* Pause the guest */
+ - (void)pauseQEMU:(id)sender
+ {
++    [cocoaView cancelTrackpad];
+     with_bql(^{
+         qmp_stop(NULL);
+     });
