@@ -47,6 +47,21 @@ Two headless runs per configuration on the same M5 Max used the same QEMU 9.1.3 
 
 Waiting for the MMC partition reduced time to the guest serial shell by about two seconds. Launching Maliit before System UI raised System UI readiness from roughly six to twenty seconds in both trials. Launching it immediately after System UI and before Home also prolonged startup in the observed trial. The default starts Maliit after Home maps and overlaps the Home observations with its initialization. In the final runs Maliit took 16.5–16.9 seconds to start. The guest reported six or seven one-second process-state waits and one or two failed D-Bus address queries.
 
+## N00 eMMC block reads
+
+Guest samples during Maliit startup captured page and buffer I/O waits while the MMC device read about 73 MiB system-wide. The host sample captured the OMAP DMA path calling the SD device one byte at a time, including a repeated backing-device check. The [eMMC read patch](../ports/qemu-n00/qemu-9.1.3-n00-mmc-block-read.patch) copies the payload of a complete 512-byte eMMC `CMD18` block in one operation. The byte path handles the first and last bytes, which retain the backing read, media checks, and block-count advancement. Short transfers, other devices and per-byte tracing use the existing path.
+
+A single experimental QEMU binary switched between byte and block copying on the same M5 Max and PR1.3 guest. The four headless runs used independent snapshots with audio and networking disabled.
+
+| eMMC reads | Startup to `READY` | Median | Maliit startup |
+| --- | ---: | ---: | ---: |
+| Per byte | 45.23, 45.25 s | 45.24 s | 16.62–16.96 s |
+| Per block | 38.76, 36.72 s | 37.74 s | 10.99–12.54 s |
+
+A clean build of the maintained patch reached `READY` in 37.89 and 40.60 seconds under the same headless diagnostic. The two runs spent 11.69 and 16.18 seconds in Maliit startup.
+
+A default Cocoa window reached `READY` in 40.32 seconds and exited cleanly. The Cocoa usability diagnostic passed with audio enabled. The storage diagnostic verified identical system and home files after a profile restart and isolation of an independent snapshot. The checksums of two single-sector reads and one 64 KiB read matched the host disk clone.
+
 ## CPU frequency and memory
 
 This board currently accepts exactly **512 MiB**, one **Cortex-A8**, and runs the ARM32 guest through TCG on the native ARM64 host. See the maintained [board patch](../ports/qemu-n00/qemu-9.1.3-n00.patch). `-m 1G` and additional vCPUs do not fit this board model. More RAM would first require compatible SDRAM mapping, boot information and guest-kernel validation.

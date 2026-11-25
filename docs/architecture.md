@@ -49,6 +49,7 @@ The prefix below is `qemu-9.1.3-n00`. The builder selects only the appropriate o
 | 24 | `-gp-cache-monitor.patch` | Opt-in GP cache API 1 monitor; unsupported SMC calls stop |
 | 25 | `-uart-offset.patch` | OMAP UART extended offsets and physical byte fallback |
 | 26 | `-trackpad.patch` | Cocoa two-finger touch scrolling and interruption cleanup; guest-owned inertia |
+| 27 | `-mmc-block-read.patch` | Bulk copy for complete N00 eMMC sectors with the original command, FIFO and DMA boundaries |
 
 The normal `--cocoa-interaction` build includes the idle/input activity path and the host view/shutdown code. It does not require artwork. The DGLES patch applies to a different source archive; never apply it to the QEMU tree.
 

@@ -1,0 +1,122 @@
+diff --git a/include/hw/sd/sd.h b/include/hw/sd/sd.h
+--- a/include/hw/sd/sd.h
++++ b/include/hw/sd/sd.h
+@@ -114,6 +114,7 @@
+      * Return: byte value read
+      */
+     uint8_t (*read_byte)(SDState *sd);
++    bool (*read_block)(SDState *sd, uint8_t *data, size_t length);
+     bool (*receive_ready)(SDState *sd);
+     bool (*data_ready)(SDState *sd);
+     void (*set_voltage)(SDState *sd, uint16_t millivolts);
+@@ -190,6 +191,8 @@
+  * Read multiple bytes of data on the data lines of a SD bus.
+  */
+ void sdbus_read_data(SDBus *sdbus, void *buf, size_t length);
++/* On failure, leaves the data and the card transfer state unchanged. */
++bool sdbus_try_read_block(SDBus *sdbus, uint8_t *data, size_t length);
+ bool sdbus_receive_ready(SDBus *sd);
+ bool sdbus_data_ready(SDBus *sd);
+ bool sdbus_get_inserted(SDBus *sd);
+diff --git a/hw/sd/core.c b/hw/sd/core.c
+--- a/hw/sd/core.c
++++ b/hw/sd/core.c
+@@ -159,6 +159,23 @@
+             trace_sdbus_read(sdbus_name(sdbus), data[i]);
+         }
+     }
++}
++
++/*
++ * Try a complete block without per-byte dispatch. Leave the generic byte and
++ * buffer paths available for controllers and transfers that cannot use it.
++ */
++bool sdbus_try_read_block(SDBus *sdbus, uint8_t *data, size_t length)
++{
++    SDState *card = get_card(sdbus);
++    SDCardClass *sc;
++
++    if (!card || trace_event_get_state_backends(TRACE_SDBUS_READ)) {
++        return false;
++    }
++
++    sc = SDMMC_COMMON_GET_CLASS(card);
++    return sc->read_block && sc->read_block(card, data, length);
+ }
+ 
+ bool sdbus_receive_ready(SDBus *sdbus)
+diff --git a/hw/sd/sd.c b/hw/sd/sd.c
+--- a/hw/sd/sd.c
++++ b/hw/sd/sd.c
+@@ -2562,6 +2562,31 @@
+     }
+ 
+     return ret;
++}
++
++static bool emmc_read_block(SDState *sd, uint8_t *data, size_t length)
++{
++    if (length != 512 || sd->current_cmd != 18 || sd->data_offset != 0 ||
++        sd_blk_len(sd) != length ||
++        trace_event_get_state_backends(TRACE_SDCARD_READ_DATA)) {
++        return false;
++    }
++
++    /* The first byte performs the backing read and protocol checks. */
++    data[0] = sd_read_byte(sd);
++    if (sd->data_offset != 1) {
++        /* Preserve the byte path for disabled, absent or out-of-range media. */
++        for (size_t i = 1; i < length; i++) {
++            data[i] = sd_read_byte(sd);
++        }
++        return true;
++    }
++
++    memcpy(data + 1, sd->data + 1, length - 2);
++    sd->data_offset = length - 1;
++    /* Let the byte path advance the card position and block count. */
++    data[length - 1] = sd_read_byte(sd);
++    return true;
+ }
+ 
+ static bool sd_receive_ready(SDState *sd)
+@@ -2893,6 +2918,7 @@
+     dc->user_creatable = false;
+ 
+     sc->proto = &sd_proto_emmc;
++    sc->read_block = emmc_read_block;
+ 
+     sc->set_cid = emmc_set_cid;
+     sc->set_csd = emmc_set_csd;
+diff --git a/hw/arm/n00_mmc_port.c b/hw/arm/n00_mmc_port.c
+--- a/hw/arm/n00_mmc_port.c
++++ b/hw/arm/n00_mmc_port.c
+@@ -27,6 +27,7 @@
+ #include "hw/qdev-properties.h"
+ #include "qemu/module.h"
+ #include "qemu/main-loop.h"
++#include "qemu/bswap.h"
+ 
+ /* Nokia OMAP3 MMCHS forward port; SD card protocol uses modern SDBus. */
+ 
+@@ -337,6 +338,20 @@
+                (host->cmd & 2) ? host->nblk_counter : 1,
+                host->blk & 0x7ff,
+                host->fifo_len * 4);
++        /* The FIFO exposes the same words and block boundary to OMAP DMA. */
++        if (host->emmc && host->blen_counter == 512 && host->fifo_len == 0) {
++            uint8_t block[512];
++            int words = sizeof(block) / sizeof(uint32_t);
++
++            if (sdbus_try_read_block(&host->sdbus, block, sizeof(block))) {
++                for (i = 0; i < words; i++) {
++                    host->fifo[(host->fifo_start + i) & 0xff] =
++                        ldl_le_p(block + i * sizeof(uint32_t));
++                }
++                host->fifo_len = words;
++                host->blen_counter = 0;
++            }
++        }
+         while (host->blen_counter && host->fifo_len < 255) {
+             for (i = 0, x = 0; i < 32 && host->blen_counter; i += 8, host->blen_counter--)
+                 x |= sdbus_read_byte(&host->sdbus) << i;
