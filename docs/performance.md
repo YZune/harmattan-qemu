@@ -2,9 +2,9 @@
 
 [简体中文](performance.zh-CN.md) · [Building](building.md) · [Validation](performance-validation.json)
 
-Normal source launches and the combined usability regression now wait for actual compositor and Home readiness. The old unconditional compositor/Home sleeps are replaced by X11 ownership, original window identity and geometry, real compositor initialization events, and a nonempty Home frame that remains unchanged for five seconds. The original scrollbar must finish fading. The separate five-second settled phase, clock masking, input guard, executable identities, graphics error checks and animation validators remain in place. A missing or unstable desktop fails; it is not reported as a fast startup.
+Normal source launches and the combined usability regression now wait for actual compositor and Home readiness. The old unconditional compositor/Home sleeps are replaced by X11 ownership, original window identity and geometry, real compositor initialization events, and a nonempty Home frame that remains unchanged for five seconds. The original scrollbar must finish fading. Once that five-second quiet period finishes, the settled phase collects its second process, service, X11 and framebuffer checkpoint immediately instead of sleeping another five seconds; fixed-wait runs and the early-input diagnostic retain the separate five-second settled wait. Clock masking, the input guard, executable identities, graphics error checks and animation validators remain in place. A missing or unstable desktop fails; it is not reported as a fast startup.
 
-On the Cocoa readiness path with the original input method enabled, Home maps once the original compositor and System UI have started. The controller observes Home pixels while Maliit initializes. The observation completes after Maliit reports completion and the current Home frame meets the full quiet period. The boot movie starts when Home launches. The interactive launcher validates both services, compares the Home and settled frames, and checks the input barrier before enabling interaction.
+On the Cocoa readiness path with the original input method enabled, Home maps once the original compositor and System UI have started. The controller observes Home pixels while Maliit initializes, reuses unchanged raw readiness captures without repeating rotation or color-counting work, and verifies that the Home and settled checkpoints still match the settled readiness frame. The observation completes after Maliit reports completion and the current Home frame meets the full quiet period. The boot movie starts when Home launches. The interactive launcher validates both services, compares the Home and settled frames, and checks the input barrier through bounded 20 ms log polling before enabling interaction.
 
 The Cocoa controller reads PPM during the overlapping observation and captures both PPM and PNG at the Home and settled checkpoints. The ready launcher uses `root=/dev/mmcblk0p2 rootwait` to mount the second MMC partition when it becomes available. The fixed-wait launcher and call simulation use the numeric root argument expected by the call guest identity check.
 
@@ -82,6 +82,19 @@ Four runs per variant alternated on the same experimental binary, M5 Max and PR1
 In a second comparison using the maintained invalidation and fallback logic, two runs per variant moved the startup median from 37.37 to 36.67 seconds and the Maliit median from 11.50 to 10.04 seconds. The ordinary clean build reached `READY` in 38.82 and 43.23 seconds headlessly, with Maliit using 11.01 and 16.51 seconds. A default Cocoa window reached `READY` in 43.28 seconds, with 10.25 seconds in Maliit, and exited cleanly. In that run, post-Home checks accounted for most of the difference from the earlier 40.32-second Cocoa run.
 
 The audio-enabled Cocoa usability and profile restart diagnostics passed. Single-sector and 64 KiB reads matched the host clone by checksum. Two writes to the same 256 KiB guest file each matched their expected checksum after sync and a guest page-cache drop.
+
+## Post-Home readiness checks
+
+In the baseline measurements on the bounded eMMC read build (`cb35bf8`), post-`home_settle` checks still took 6.35 seconds headlessly (36.74 s total; 9.33 s in Maliit) and 7.93 seconds in a default Cocoa window (35.61 s total; 9.29 s in Maliit). After the five-second `home_settle` quiet period had already verified unchanged Home pixels, `settled` slept another five seconds; in Cocoa, that five-second idle pause after the boot movie ended also allowed host idle throttling to slow `settled`, `final`, lock-screen inspection and input release by roughly 3x, while one-second shell sleeps on the startup-input FIFO log could add whole seconds when a single-vCPU check ran before the guard process woke.
+
+Removing the duplicate five-second sleep on non-input `ready` launches (while retaining it for `fixed` waits and `--exercise-startup-input`), polling the startup-input guard log at 20 ms in the same Perl FIFO helper, and replacing per-pixel Python rotation loops in `native_ppm` with slice rotation produced these timings on the same M5 Max, QEMU binary and PR1.3 guest:
+
+| Mode | Before (`post-home_settle`) | After (`READY`) | After (`Maliit`) | After (`post-home_settle`) |
+| --- | ---: | ---: | ---: | ---: |
+| Headless `--startup-headless-diagnostic` | 36.74 s (6.35 s) | 28.91, 29.10 s | 9.00, 8.52 s | 1.54, 1.53 s |
+| Default Cocoa window | 35.61 s (7.93 s); earlier 43.28 s | 30.70, 30.47 s | 10.08, 10.51 s | 1.35, 1.65 s |
+
+Even with Maliit taking 10.08–10.51 seconds, both default Cocoa window runs reached `READY` in 30.47–30.70 seconds and exited cleanly, saving about 6.3–6.6 seconds in post-`home_settle` checks (and about 12.6–12.8 seconds relative to the earlier 43.28-second Cocoa observation). The `ready` early-input diagnostic retained its 5.36-second `settled` wait, discarded four early clicks and passed the Calculator check.
 
 ## CPU frequency and memory
 

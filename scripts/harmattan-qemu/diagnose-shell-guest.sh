@@ -14,6 +14,7 @@ if [ -n "${N00_UI_AUDIO_SERVER:-}" ]; then
 fi
 compositor_env=
 case ${N00_UI_READY_WAITS:-0} in 0|1) ;; *) echo 'Invalid startup wait mode' >&2; exit 2 ;; esac
+case ${N00_UI_SETTLED_SLEEP:-} in ''|0|5) ;; *) echo 'Invalid settled wait seconds' >&2; exit 2 ;; esac
 case ${N00_UI_CLOCK_SYNC:-0} in
     0) ;;
     1)
@@ -188,19 +189,35 @@ report_splash() {
     printf 'N00_SPLASH_LOG_END\nN00_SPLASH_REPORT_END\n'
 }
 
-send_startup_input() {
+wait_startup_input() {
     # Nonblocking open fails if the guard died, instead of hanging a FIFO writer.
-    perl -MFcntl=O_WRONLY,O_NONBLOCK -e 'sysopen(my $f, $ARGV[0], O_WRONLY|O_NONBLOCK) or die "startup control: $!"; print $f "$ARGV[1]\n" or die "startup write: $!"; close $f or die "startup close: $!";' /tmp/n00-startup-input/control "$1"
+    # Observe the private log in the same Perl process so a single-vCPU timeslice
+    # before the guard wakes does not become a one-second shell sleep.
+    perl -MFcntl=O_WRONLY,O_NONBLOCK -MTime::HiRes=time,sleep -e '
+        my ($fifo, $log_path, $cmd, $pattern, $timeout) = @ARGV;
+        sysopen(my $f, $fifo, O_WRONLY | O_NONBLOCK) or die "startup control: $!\n";
+        my $payload = "$cmd\n";
+        my $written = syswrite($f, $payload);
+        defined($written) && $written == length($payload) or die "startup write: $!\n";
+        close $f or die "startup close: $!\n";
+        my $deadline = time + $timeout;
+        while (time < $deadline) {
+            if (open(my $in, "<", $log_path)) {
+                local $/;
+                my $data = <$in>;
+                close $in;
+                exit 0 if defined($data) && $data =~ /$pattern/m;
+            }
+            sleep 0.02;
+        }
+        exit 1;
+    ' /tmp/n00-startup-input/control /tmp/n00-startup-input/guard.log "$1" "$2" "$3"
 }
 
 check_startup_input() {
     test "${N00_UI_STARTUP_GUARD:-0}" = 1 || return 0
-    send_startup_input "check $1"
-    for attempt in 1 2 3 4 5; do
-        if grep -q "^N00_STARTUP_INPUT_CHECK tag=$1 " /tmp/n00-startup-input/guard.log; then return 0; fi
-        sleep 1
-    done
-    return 1
+    case "$1" in home|settled|final) ;; *) return 2 ;; esac
+    wait_startup_input "check $1" "^N00_STARTUP_INPUT_CHECK tag=$1 " 5
 }
 
 report_clock() {
@@ -491,7 +508,13 @@ case ${1:-} in
         report_home
         ;;
     settled)
-        sleep 5
+        settled_sleep=${N00_UI_SETTLED_SLEEP:-5}
+        if [ -z "${N00_UI_SETTLED_SLEEP:-}" ] && [ "${N00_UI_READY_WAITS:-0}" = 1 ]; then
+            settled_sleep=0
+        fi
+        if [ "$settled_sleep" != 0 ]; then
+            sleep "$settled_sleep"
+        fi
         report_processes
         pidof mcompositor
         pidof meegotouchhome
@@ -527,11 +550,7 @@ case ${1:-} in
         ;;
     startup-release)
         test "${N00_UI_STARTUP_GUARD:-0}" = 1
-        send_startup_input release
-        for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            if grep -q '^N00_STARTUP_INPUT_RELEASED ' /tmp/n00-startup-input/guard.log; then break; fi
-            sleep 1
-        done
+        wait_startup_input release '^N00_STARTUP_INPUT_RELEASED ' 10
         grep -q '^N00_STARTUP_INPUT_RELEASED ' /tmp/n00-startup-input/guard.log
         cat /tmp/n00-startup-input/guard.log
         ;;

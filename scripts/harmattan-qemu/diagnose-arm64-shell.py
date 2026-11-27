@@ -724,6 +724,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 serial.sendall(b'export N00_UI_STARTUP_GUARD=1\n')
             if args.startup_waits == 'ready':
                 serial.sendall(b'export N00_UI_READY_WAITS=1\n')
+                if args.exercise_startup_input:
+                    serial.sendall(b'export N00_UI_SETTLED_SLEEP=5\n')
             if args.media_library:
                 serial.sendall(b'export N00_UI_MEDIA_LIBRARY=1\n')
             if linux_on:
@@ -758,17 +760,46 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     raise ValueError('original Home did not finish window initialization')
                 record_span('service.home_start', home_started, parent='phases.' + phase)
 
+            settled_reference = None
+
             def settle_home(parent, prerequisite=None):
+                nonlocal settled_reference
+                cached_capture = None
+                cached_frame = None
+                cached_valid = False
+
                 def observe_home():
+                    nonlocal cached_capture, cached_frame, cached_valid
                     # The comparison reads PPM. Skip PNG encoding during the
                     # longer Cocoa observation while the input method starts.
                     capture('home-readiness', parent=parent, raw_only=overlap_home)
-                    return raw_frame('home-readiness')
+                    captured = (out / 'home-readiness.ppm').read_bytes()
+                    if captured == cached_capture:
+                        return cached_frame
+                    cached_capture = captured
+                    cached_frame = display.native_ppm(captured, args.rotation)
+                    cached_valid = False
+                    return cached_frame
+
+                def validate_home(frame):
+                    nonlocal cached_valid
+                    if frame is cached_frame and cached_valid:
+                        return
+                    desktop_frame(frame)
+                    if frame is cached_frame:
+                        cached_valid = True
+
+                def compare_home(first_frame, second_frame):
+                    if first_frame == second_frame:
+                        return True
+                    return guest_clock.compare_home_frames(
+                        first_frame, second_frame, systemui_on and clock_on)['content_equal']
 
                 timings['home_settle'] = readiness.settle(observe_home,
-                    lambda a, b: guest_clock.compare_home_frames(a, b, systemui_on and clock_on)['content_equal'],
-                    desktop_frame, drain, prerequisite=prerequisite, startup_deadline=deadline)
+                    compare_home, validate_home, drain,
+                    prerequisite=prerequisite, startup_deadline=deadline)
                 timings['home_settle']['overlaps_input_method'] = prerequisite is not None
+                settled_reference = cached_frame
 
             for phase in PHASES:
                 phase_started = time.monotonic()
@@ -955,9 +986,12 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 host_startup = (systemui.validate_host((out / 'qemu-stderr.log').read_bytes(), live=True, renderer=args.host_renderer) if systemui_on
                                 else validate_live_host((out / 'qemu-stderr.log').read_bytes(), renderer=args.host_renderer))
                 first_raw, settled_raw = raw_frame('home'), raw_frame('settled')
-                first, settled = desktop_frame(first_raw), desktop_frame(settled_raw)
+                first = desktop_frame(first_raw)
+                settled = dict(first) if settled_raw == first_raw else desktop_frame(settled_raw)
                 home_frames = guest_clock.compare_home_frames(first_raw, settled_raw, systemui_on and clock_on)
-                if not home_frames['content_equal'] or any(item['exit'] for item in phases.values()):
+                settled_matches_readiness = (settled_reference is None or
+                    guest_clock.compare_home_frames(settled_reference, first_raw, systemui_on and clock_on)['content_equal'])
+                if not home_frames['content_equal'] or not settled_matches_readiness or any(item['exit'] for item in phases.values()):
                     raise ValueError('native window startup did not reach a stable original Home')
                 clock_info['startup_frames'] = home_frames
                 if animations_on:
@@ -970,12 +1004,16 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     splash_info['runtime'] = splash.validate_serial((out / 'serial.log').read_bytes(), splash_info)
                 record_span('validation.final_startup', final_validation_started)
                 if args.boot_animation:
+                    reveal_started = time.monotonic()
                     boot_animation.reveal(out / 'boot', drain)
                     boot_info['desktop_revealed'] = True
+                    record_span('boot_animation.reveal', reveal_started)
                 if call_info['enabled']:
                     call_simulation.phase(serial, wait_line, out, 'setup', 'setup', call_info, audio_output)
                 if lock_control:
+                    lock_started = time.monotonic()
                     lock_control.phase(serial, wait_line, 'inspect')
+                    record_span('service.lockscreen_inspect', lock_started)
                 release_started = time.monotonic()
                 guard_info['released'] = startup.validate(startup.collect(serial, wait_line, out, release=True), released=True)
                 record_span('input_guard.release', release_started)
@@ -1268,9 +1306,12 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 guest_result = validate_desktop_serial(serial_data, with_input=args.verify_input)
                 host_result = host_validator(host)
                 first_raw, settled_raw = raw_frame('home'), raw_frame('settled')
-                first, settled = desktop_frame(first_raw), desktop_frame(settled_raw)
+                first = desktop_frame(first_raw)
+                settled = dict(first) if settled_raw == first_raw else desktop_frame(settled_raw)
                 home_frames = guest_clock.compare_home_frames(first_raw, settled_raw, systemui_on and clock_on)
-                if not home_frames['content_equal'] or process.returncode != 0 or any(item["exit"] for item in phases.values()):
+                settled_matches_readiness = (settled_reference is None or
+                    guest_clock.compare_home_frames(settled_reference, first_raw, systemui_on and clock_on)['content_equal'])
+                if not home_frames['content_equal'] or not settled_matches_readiness or process.returncode != 0 or any(item["exit"] for item in phases.values()):
                     raise ValueError("desktop did not remain stable or QEMU did not exit normally")
                 clock_info['startup_frames'] = home_frames
                 result.update(passed=True, scope="first original Home rendering only; raster theme path; no input/app/performance acceptance",

@@ -265,5 +265,5 @@ def reveal(directory, drain):
         acknowledged = directory / 'revealed'
         if acknowledged.exists() and acknowledged.read_text() == 'ready\n':
             return
-        drain(0.05)
+        drain(0.01)
     raise ValueError('Native boot presentation did not acknowledge desktop reveal')

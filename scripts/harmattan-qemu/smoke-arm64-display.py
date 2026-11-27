@@ -74,15 +74,16 @@ def native_ppm(data, rotation=0, width=WIDTH, height=HEIGHT):
         raise ValueError('unexpected framebuffer dimensions or PPM length')
     if rotation == 0:
         return data
-    pixels = memoryview(data)[len(header):]
-    raw = bytearray(width * height * 3)
-    for y in range(height):
-        for x in range(width):
-            dx, dy = surface_point(x, y, rotation, width, height)
-            offset = (dy * out_width + dx) * 3
-            index = (y * width + x) * 3
-            raw[index:index + 3] = pixels[offset:offset + 3]
-    return f'P6\n{width} {height}\n255\n'.encode() + raw
+    body = data[len(header):]
+    triplets = [body[index:index + 3] for index in range(0, len(body), 3)]
+    if rotation == 180:
+        triplets.reverse()
+        rotated = b''.join(triplets)
+    elif rotation == 270:
+        rotated = b''.join(b''.join(triplets[height - 1 - y::height]) for y in range(height))
+    else:
+        rotated = b''.join(b''.join(triplets[(width - 1) * height + y::-height]) for y in range(height))
+    return f'P6\n{width} {height}\n255\n'.encode() + rotated
 
 
 def verify_ppm(data, inverted=False, rotation=0):

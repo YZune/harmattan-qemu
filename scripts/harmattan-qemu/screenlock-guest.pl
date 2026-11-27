@@ -25,10 +25,12 @@ sub command {
 my $pid = command('pidof', 'sysuid');
 chomp $pid;
 $pid =~ /^[1-9][0-9]*$/ or die "sysuid must be unique\n";
+my $hashes = command('md5sum', "/proc/$pid/exe",
+    '/usr/lib/meegotouch/applicationextensions/libsysuid-screenlock-nokia.so');
 for my $input (["/proc/$pid/exe", '6e6ca0153aea0bf3b4556c08d68f934f'],
                ['/usr/lib/meegotouch/applicationextensions/libsysuid-screenlock-nokia.so',
                 'd80c0728dae6c55ac53b08170aea63f7']) {
-    command('md5sum', $input->[0]) =~ /^\Q$input->[1]\E  / or die "original lock UI hash mismatch\n";
+    $hashes =~ /^\Q$input->[1]\E  \Q$input->[0]\E$/m or die "original lock UI hash mismatch\n";
 }
 my @bus = ('dbus-send', '--system', '--print-reply', '--reply-timeout=5000');
 my $owner = command(@bus, '--dest=org.freedesktop.DBus', '/org/freedesktop/DBus',
