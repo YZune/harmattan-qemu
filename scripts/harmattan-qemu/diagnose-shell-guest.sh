@@ -189,6 +189,35 @@ report_splash() {
     printf 'N00_SPLASH_LOG_END\nN00_SPLASH_REPORT_END\n'
 }
 
+wait_sockets() {
+    perl -MTime::HiRes=time,sleep -e '
+        my $timeout = shift @ARGV;
+        my $deadline = time + $timeout;
+        while (time < $deadline) {
+            exit 0 if !grep { !-S $_ } @ARGV;
+            sleep 0.05;
+        }
+        exit 1;
+    ' "$@"
+}
+
+wait_log_pattern() {
+    perl -MTime::HiRes=time,sleep -e '
+        my ($log_path, $pattern, $timeout) = @ARGV;
+        my $deadline = time + $timeout;
+        while (time < $deadline) {
+            if (open(my $in, "<", $log_path)) {
+                local $/;
+                my $data = <$in>;
+                close $in;
+                exit 0 if defined($data) && $data =~ /$pattern/m;
+            }
+            sleep 0.05;
+        }
+        exit 1;
+    ' "$1" "$2" "$3"
+}
+
 wait_startup_input() {
     # Nonblocking open fails if the guard died, instead of hanging a FIFO writer.
     # Observe the private log in the same Perl process so a single-vCPU timeslice
@@ -259,10 +288,17 @@ start_heartbeat() {
     chmod 0600 /dev/iphb
     DSME_RD_FLAGS='no-ext-wd,no-omap-wd' /sbin/dsme -l stderr -v 7 \
         -p /lib/dsme/heartbeat.so -p /lib/dsme/iphb.so >/tmp/n00-shell-iphb.log 2>&1 &
-    for clock_attempt in 1 2 3 4 5 6 7 8 9 10; do
-        if [ -S /dev/shm/iphb ] && pidof dsme >/dev/null 2>&1 && pidof dsme-server >/dev/null 2>&1; then break; fi
-        sleep 1
-    done
+    perl -MTime::HiRes=time,sleep -e '
+        my $deadline = time + 10;
+        while (time < $deadline) {
+            if (-S "/dev/shm/iphb" &&
+                system("pidof dsme >/dev/null 2>&1 && pidof dsme-server >/dev/null 2>&1") == 0) {
+                exit 0;
+            }
+            sleep 0.05;
+        }
+        exit 1;
+    ' || true
     test -S /dev/shm/iphb
     clock_dsme_pid=$(pidof dsme)
     clock_server_pid=$(pidof dsme-server)
@@ -339,20 +375,14 @@ case ${1:-} in
         chown messagebus:messagebus /var/run/dbus
         dbus-daemon --system --nofork >/tmp/n00-shell-system-dbus.log 2>&1 &
         if [ "${N00_UI_MEDIA_LIBRARY:-0}" = 1 ]; then
-            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-                test -S /var/run/dbus/system_bus_socket && break
-                sleep 1
-            done
+            wait_sockets 12 /var/run/dbus/system_bus_socket || true
             test -S /var/run/dbus/system_bus_socket
             . /tmp/n00-ui-helpers/media-library-guest.sh
             load_original_media_credentials
         fi
         su user -c "$user_env dbus-daemon --session --nofork --address=unix:path=/tmp/n00-shell-session-bus >/tmp/n00-shell-session-dbus.log 2>&1 &"
         Xorg :9 -config /etc/X11/xorg.conf -noreset -br >/tmp/n00-shell-Xorg.log 2>&1 &
-        for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            if [ -S /var/run/dbus/system_bus_socket ] && [ -S /tmp/n00-shell-session-bus ] && [ -S /tmp/.X11-unix/X9 ]; then break; fi
-            sleep 1
-        done
+        wait_sockets 12 /var/run/dbus/system_bus_socket /tmp/n00-shell-session-bus /tmp/.X11-unix/X9 || true
         ls -l /var/run/dbus/system_bus_socket /tmp/n00-shell-session-bus /tmp/.X11-unix/X9
         if [ -n "${N00_UI_AUDIO_SERVER:-}" ] || [ "${N00_UI_MEDIA_LIBRARY:-0}" = 1 ]; then mount_original_media; fi
         if [ -n "${N00_UI_AUDIO_SERVER:-}" ]; then start_audio_policy; fi
@@ -363,10 +393,7 @@ case ${1:-} in
             chown user /tmp/n00-startup-input/control /tmp/n00-startup-input/guard.log
             chmod 0600 /tmp/n00-startup-input/control /tmp/n00-startup-input/guard.log
             su user -c "$user_env perl /tmp/n00-ui-helpers/startup-input-guest.pl /tmp/n00-startup-input/control >/tmp/n00-startup-input/guard.log 2>&1 &"
-            for attempt in 1 2 3 4 5; do
-                if grep -q '^N00_STARTUP_INPUT_HELD pid=' /tmp/n00-startup-input/guard.log; then break; fi
-                sleep 1
-            done
+            wait_log_pattern /tmp/n00-startup-input/guard.log '^N00_STARTUP_INPUT_HELD pid=' 5 || true
             grep '^N00_STARTUP_INPUT_HELD pid=' /tmp/n00-startup-input/guard.log
         fi
         md5sum /usr/bin/mcompositor /usr/bin/meegotouchhome /usr/lib/libEGL.so.1 /usr/lib/libGLESv2.so.1 /usr/lib/libEGL.so /usr/lib/libGLESv2.so
@@ -376,10 +403,7 @@ case ${1:-} in
         rm -f /var/run/m.mthemedaemon /tmp/m.mthemedaemon
         ln -s /var/run/m.mthemedaemon /tmp/m.mthemedaemon
         su user -c "$user_env mthemedaemon >/tmp/n00-shell-theme.log 2>&1 &"
-        for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-            [ -S /var/run/m.mthemedaemon ] && break
-            sleep 1
-        done
+        wait_sockets 20 /var/run/m.mthemedaemon || true
         tail -80 /tmp/n00-shell-theme.log
         report_processes
         test -S /var/run/m.mthemedaemon
@@ -396,6 +420,9 @@ case ${1:-} in
         # The real provider creates/renders its own shared pixmap. No substitute
         # texture, fabricated indicators, library patch or global DBus edit.
         su user -c "$user_env $sysuid_env sysuid -local-theme -graphicssystem raster >/tmp/n00-shell-sysuid.log 2>&1 &"
+        if [ "${N00_UI_READY_WAITS:-0}" = 1 ]; then
+            perl /tmp/n00-ui-helpers/wait-shell-ready-guest.pl systemui || true
+        fi
         ready=0
         # The explicit Linux software renderer allows a bounded latency budget;
         # every original identity/D-Bus/pixmap check and failure gate remains.

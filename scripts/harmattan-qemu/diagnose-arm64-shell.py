@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 from functools import partial
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -12,6 +13,7 @@ import re
 import select
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -691,18 +693,72 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 wait_line(f"{tag}_DONE".encode())
                 record_span('upload.' + tag, upload_started, parent='guest_preparation')
 
-            upload(guest, "/tmp/n00-shell-guest.sh", "N00_SHELL_SCRIPT")
-            upload(inspector, "/tmp/n00-shell-x11.pl", "N00_SHELL_INSPECTOR")
+            def upload_batch(items):
+                batch_started = time.monotonic()
+                packed = bytearray()
+                for payload, target in items:
+                    target_bytes = target.encode()
+                    packed.extend(struct.pack('<II', len(target_bytes), len(payload)))
+                    packed.extend(target_bytes)
+                    packed.extend(payload)
+                compressed = gzip.compress(bytes(packed), compresslevel=6, mtime=0)
+                serial.sendall(
+                    b"/usr/bin/perl -e '"
+                    b"use strict; use warnings; use Fcntl qw(O_WRONLY O_CREAT O_TRUNC); "
+                    b"my $gz_path = \"/tmp/n00-batch-upload.gz\"; "
+                    b"sysopen(my $out, $gz_path, O_WRONLY | O_CREAT | O_TRUNC, 0600) or die $!; "
+                    b"while (<STDIN>) { chomp; my $raw = pack(\"H*\", $_); my $w = syswrite($out, $raw); defined($w) && $w == length($raw) or die $!; } "
+                    b"close $out or die $!; "
+                    b"open(my $in, \"-|\", \"/bin/gzip\", \"-dc\", $gz_path) or die $!; binmode $in; "
+                    b"sub exact { my ($fh, $n) = @_; my $buf = \"\"; while (length($buf) < $n) { "
+                    b"my $r = sysread($fh, my $chunk, $n - length($buf)); defined($r) or die \"read: $!\"; $r > 0 or die \"truncated\"; $buf .= $chunk; } return $buf; } "
+                    b"while (1) { my $hdr = \"\"; while (length($hdr) < 8) { "
+                    b"my $r = sysread($in, my $chunk, 8 - length($hdr)); defined($r) or die \"header read: $!\"; "
+                    b"if ($r == 0) { last if length($hdr) == 0; die \"truncated header\"; } $hdr .= $chunk; } "
+                    b"last if length($hdr) == 0; "
+                    b"my ($plen, $dlen) = unpack(\"VV\", $hdr); $plen > 0 or die \"empty path\"; "
+                    b"my $path = exact($in, $plen); my $data = exact($in, $dlen); "
+                    b"sysopen(my $f, $path, O_WRONLY | O_CREAT | O_TRUNC, 0644) or die $!; "
+                    b"my $off = 0; while ($off < $dlen) { my $w = syswrite($f, $data, $dlen - $off, $off); defined($w) && $w > 0 or die $!; $off += $w; } "
+                    b"close $f or die $!; } "
+                    b"close $in or die \"gzip failed\"; unlink $gz_path or die $!; "
+                    b"print \"\\nN00_BATCH_UPLOAD_OK\\n\";"
+                    b"' <<'N00_BATCH_UPLOAD'\n"
+                )
+                encoded = compressed.hex()
+                for start in range(0, len(encoded), 76):
+                    serial.sendall(encoded[start:start + 76].encode() + b"\n")
+                serial.sendall(b"N00_BATCH_UPLOAD\nprintf '\\nN00_BATCH_UPLOAD_EXIT_%s\\nN00_BATCH_UPLOAD_DONE\\n' $?\n")
+                wait_line(b'N00_BATCH_UPLOAD_DONE')
+                batch_data = (out / 'serial.log').read_bytes().replace(b'\r', b'')
+                if (re.findall(rb'^N00_BATCH_UPLOAD_EXIT_(\d+)$', batch_data, re.M) != [b'0'] or
+                        batch_data.splitlines().count(b'N00_BATCH_UPLOAD_OK') != 1):
+                    raise ValueError('guest helper batch upload failed')
+                record_span('upload.batch', batch_started, parent='guest_preparation')
+
+            if helper_payloads:
+                serial.sendall(b'mkdir -m 0755 /tmp/n00-ui-helpers\n')
+            batch_items = [(guest, '/tmp/n00-shell-guest.sh'), (inspector, '/tmp/n00-shell-x11.pl')]
+            if audio_output:
+                batch_items.append((audio_output.cookie, '/tmp/n00-audio.cookie'))
+            if clock_on:
+                batch_items.append((timezone_payload, guest_clock.GUEST_TIMEZONE))
+            for name, payload in helper_payloads.items():
+                batch_items.append((payload, f'{splash.HELPER_ROOT}/{name}'))
+            if animations_on:
+                batch_items.append((animation_binary, animations.HELPER))
+            if edge is not None:
+                batch_items.append((pose_binary, '/tmp/n00-orientation-provider'))
+                batch_items.append((pose_script, '/tmp/n00-orientation-guest.sh'))
+            upload_batch(batch_items)
             if ca_payload:
                 certificates.install(serial, wait_line, upload, out, ca_payload, ca_info)
                 (out / 'ca-certificates.json').write_text(json.dumps(ca_info, indent=2) + '\n')
             if audio_output:
-                upload(audio_output.cookie, '/tmp/n00-audio.cookie', 'N00_AUDIO_COOKIE')
                 serial.sendall(b'chown user /tmp/n00-audio.cookie && chmod 0600 /tmp/n00-audio.cookie\n')
                 serial.sendall(f'export N00_UI_AUDIO_SERVER={audio_output.guest_server}\n'.encode())
             clock_snapshot = None
             if clock_on:
-                upload(timezone_payload, guest_clock.GUEST_TIMEZONE, "N00_CLOCK_TIMEZONE")
                 clock_snapshot = guest_clock.snapshot()
                 serial.sendall(guest_clock.guest_sync_command(clock_snapshot, clock_info['timezone_md5']))
                 wait_line(b'N00_CLOCK_SYNC_FINISHED')
@@ -710,10 +766,6 @@ def run_session(args, command, linux_on, live_bridge, parser):
                                           clock_info['timezone_md5'])
                 clock_info.update(sync_requested_epoch=clock_snapshot['epoch'],
                                   sync_requested_utc=clock_snapshot['utc'])
-            if helper_payloads:
-                serial.sendall(b'mkdir -m 0755 /tmp/n00-ui-helpers\n')
-                for index, (name, payload) in enumerate(helper_payloads.items()):
-                    upload(payload, f'{splash.HELPER_ROOT}/{name}', f'N00_SPLASH_UPLOAD_{index}')
             if args.call_lockscreen:
                 serial.sendall(b'export N00_CALL_LOCKSCREEN=on\n')
             if browser_info['enabled']:
@@ -737,13 +789,10 @@ def run_session(args, command, linux_on, live_bridge, parser):
             if keyboard_on:
                 serial.sendall(b'export N00_UI_KEYBOARD=1\n')
             if animations_on:
-                upload(animation_binary, animations.HELPER, 'N00_ANIMATION_BINARY')
                 serial.sendall(b'export N00_UI_ANIMATIONS=1\n')
                 if args.compositor_fbo_fix:
                     serial.sendall(b'export N00_UI_COMPOSITOR_FBO_FIX=1\n')
             if edge is not None:
-                upload(pose_binary, '/tmp/n00-orientation-provider', 'N00_POSE_BINARY')
-                upload(pose_script, '/tmp/n00-orientation-guest.sh', 'N00_POSE_SCRIPT')
                 serial.sendall(f'export N00_UI_TOP_EDGE={edge}\n'.encode())
             if args.exercise_input or args.interactive or args.exercise_calculator or args.exercise_orientation:
                 serial.sendall(b"export N00_SHELL_INPUT=1\n")

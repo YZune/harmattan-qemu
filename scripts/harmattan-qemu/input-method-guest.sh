@@ -59,6 +59,40 @@ start_input_method() {
     # stale pixels with this raster Xorg. Do not disable bubbles or prediction.
     # No manual-redirection: mcompositor retains ownership of XComposite.
     su user -c "$user_env meego-im-uiserver -use-self-composition -software -local-theme -graphicssystem raster >/tmp/n00-shell-input-method.log 2>&1 &"
+    if [ "${N00_UI_READY_WAITS:-0}" = 1 ]; then
+        perl -MTime::HiRes=time,sleep -e '
+            my $deadline = time + 14;
+            my $pid = 0;
+            while (time < $deadline) {
+                if (!$pid) {
+                    my $found = `pidof meego-im-uiserver`;
+                    chomp $found;
+                    $pid = $found if $found =~ /^[1-9][0-9]*$/;
+                } elsif (!-d "/proc/$pid") {
+                    exit 1;
+                }
+                if ($pid) {
+                    my ($maps, $unix, $status) = ("", "", "");
+                    if (open(my $m, "<", "/proc/$pid/maps")) { local $/; $maps = <$m> || ""; close $m; }
+                    if ($maps =~ m{/usr/lib/meego-im-plugins/libmeego-keyboard\.so$}m) {
+                        if (open(my $u, "<", "/proc/net/unix")) { local $/; $unix = <$u> || ""; close $u; }
+                        if ($unix =~ m{\@/tmp/maliit-server/dbus-}) {
+                            if (open(my $s, "<", "/proc/$pid/status")) {
+                                for (1 .. 8) { my $l = <$s>; last unless defined $l; $status .= $l; }
+                                close $s;
+                            }
+                            if ($status =~ /^State:\s*[RS]/m) {
+                                sleep 0.05;
+                                exit 0;
+                            }
+                        }
+                    }
+                }
+                sleep 0.1;
+            }
+            exit 1;
+        ' || true
+    fi
     ime_ready=0
     ime_poll_started=$(date +%s)
     ime_wait_process=0

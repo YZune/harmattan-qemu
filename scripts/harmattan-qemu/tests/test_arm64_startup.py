@@ -1,8 +1,13 @@
+import ast
+import gzip
 import importlib.util
 import os
 from pathlib import Path
 import re
 import shlex
+import shutil
+import socket
+import struct
 import subprocess
 import tempfile
 import threading
@@ -156,6 +161,161 @@ class StartupTests(unittest.TestCase):
                 env={**os.environ, 'N00_UI_STARTUP_GUARD': '1'},
                 capture_output=True, text=True, timeout=2)
             self.assertEqual(bad_tag.returncode, 2)
+
+    @unittest.skipUnless(hasattr(socket, 'AF_UNIX'), 'requires Unix domain sockets')
+    def test_socket_and_log_waits_observe_readiness_without_one_second_sleep(self):
+        source = (SCRIPTS / 'diagnose-shell-guest.sh').read_text()
+        helpers = re.search(r'^wait_sockets\(\) \{\n.*?^wait_log_pattern\(\) \{\n.*?^\}',
+                            source, re.M | re.S).group()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sock_path = root / 'bus.sock'
+            log_path = root / 'guard.log'
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                def create_artifacts():
+                    time.sleep(0.08)
+                    server.bind(str(sock_path))
+                    log_path.write_text('noise\nN00_STARTUP_INPUT_HELD pid=321\n')
+
+                worker = threading.Thread(target=create_artifacts)
+                worker.start()
+                started = time.monotonic()
+                cmd = (helpers +
+                       f'\nwait_sockets 2 {shlex.quote(str(sock_path))}\n'
+                       f'wait_log_pattern {shlex.quote(str(log_path))} '
+                       f'"^N00_STARTUP_INPUT_HELD pid=" 2\n')
+                result = subprocess.run(['/bin/sh', '-eu', '-c', cmd],
+                                        capture_output=True, text=True, timeout=3)
+                elapsed = time.monotonic() - started
+                worker.join(timeout=2)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertLess(elapsed, 0.7)
+            finally:
+                server.close()
+
+            regular = root / 'not-a-socket'
+            regular.write_text('plain')
+            missing_sock = subprocess.run(
+                ['/bin/sh', '-eu', '-c', helpers + f'\nwait_sockets 0.12 {shlex.quote(str(regular))}\n'],
+                capture_output=True, text=True, timeout=2)
+            self.assertNotEqual(missing_sock.returncode, 0)
+            missing_log = subprocess.run(
+                ['/bin/sh', '-eu', '-c',
+                 helpers + f'\nwait_log_pattern {shlex.quote(str(log_path))} "^ABSENT$" 0.12\n'],
+                capture_output=True, text=True, timeout=2)
+            self.assertNotEqual(missing_log.returncode, 0)
+
+    def test_batch_upload_unpacks_payloads_and_rejects_corrupted_archives(self):
+        gzip_bin = shutil.which('gzip')
+        if not gzip_bin:
+            self.skipTest('requires gzip')
+        source = (SCRIPTS / 'diagnose-arm64-shell.py').read_text()
+        block = source[source.index('            def upload_batch(items):\n'):
+                       source.index("            if helper_payloads:\n")]
+        call_match = re.search(r'serial\.sendall\((\s*b"/usr/bin/perl -e \'[\s\S]*?)\n                \)', block)
+        raw_cmd = ast.literal_eval('(' + call_match.group(1) + ')')
+        perl_code = raw_cmd.split(b"/usr/bin/perl -e '", 1)[1].rsplit(b"' <<'N00_BATCH_UPLOAD'\n", 1)[0].decode()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gz_path = root / 'batch.gz'
+            script = (perl_code.replace('/tmp/n00-batch-upload.gz', str(gz_path))
+                               .replace('/bin/gzip', gzip_bin))
+            items = [
+                (b'#!/bin/sh\necho ok\n', str(root / 'guest.sh')),
+                (b'\x00\x7fELF\xff\r\n\x00binary-payload' * 64, str(root / 'helper.bin')),
+            ]
+            packed = bytearray()
+            for payload, target in items:
+                target_bytes = target.encode()
+                packed.extend(struct.pack('<II', len(target_bytes), len(payload)))
+                packed.extend(target_bytes)
+                packed.extend(payload)
+            compressed = gzip.compress(bytes(packed), compresslevel=6, mtime=0)
+            encoded = compressed.hex()
+            heredoc = ''.join(encoded[i:i + 76] + '\n' for i in range(0, len(encoded), 76)).encode()
+
+            ok = subprocess.run(['perl', '-e', script], input=heredoc, capture_output=True, timeout=5)
+            self.assertEqual(ok.returncode, 0, ok.stderr.decode(errors='replace'))
+            combined = b'/ # / # ' + ok.stdout
+            self.assertEqual(combined.splitlines().count(b'N00_BATCH_UPLOAD_OK'), 1)
+            self.assertFalse(gz_path.exists())
+            for payload, target in items:
+                self.assertEqual(Path(target).read_bytes(), payload)
+
+            for bad_input in (heredoc[:max(1, len(heredoc) // 2)], b'00ff\n'):
+                bad = subprocess.run(['perl', '-e', script], input=bad_input, capture_output=True, timeout=5)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertNotIn(b'N00_BATCH_UPLOAD_OK', bad.stdout)
+
+            # Simulate pipe chunking splitting the second 8-byte record header
+            # into 3 bytes + 5 bytes, plus truncated-header and read-failure cases.
+            raw_archive = bytes(packed)
+            first_end = 8 + len(items[0][1].encode()) + len(items[0][0])
+            split_point = first_end + 3
+            perl_bin = shutil.which('perl')
+            if not perl_bin:
+                self.skipTest('requires perl')
+            feeder = root / 'fake-gzip.pl'
+            feeder.write_text(
+                'use strict; use warnings; use Time::HiRes qw(sleep);\n'
+                'my $mode = $ENV{FAKE_GZIP_MODE} || "split";\n'
+                'open(my $in, "<", $ARGV[0]) or die $!;\n'
+                'binmode $in; binmode STDOUT;\n'
+                'local $/; my $all = <$in>; close $in;\n'
+                f'if ($mode eq "split") {{\n'
+                f'    syswrite(STDOUT, substr($all, 0, {split_point})) or die $!;\n'
+                f'    sleep 0.04;\n'
+                f'    syswrite(STDOUT, substr($all, {split_point})) or die $!;\n'
+                f'}} elsif ($mode eq "trunc_hdr") {{\n'
+                f'    syswrite(STDOUT, substr($all, 0, {split_point})) or die $!;\n'
+                f'}} elsif ($mode eq "trunc_body") {{\n'
+                f'    syswrite(STDOUT, substr($all, 0, length($all) - 5)) or die $!;\n'
+                f'}} elsif ($mode eq "exit_err") {{\n'
+                f'    syswrite(STDOUT, $all) or die $!;\n'
+                f'    exit 1;\n'
+                f'}}\n'
+            )
+            feeder.chmod(0o755)
+            stream_script = (perl_code.replace('/tmp/n00-batch-upload.gz', str(gz_path))
+                                      .replace('"/bin/gzip", "-dc"', f'"{perl_bin}", "{feeder}"'))
+            raw_hex = raw_archive.hex()
+            raw_heredoc = ''.join(raw_hex[i:i + 76] + '\n' for i in range(0, len(raw_hex), 76)).encode()
+            for _, target in items:
+                Path(target).unlink()
+
+            split_ok = subprocess.run(
+                ['perl', '-e', stream_script],
+                input=raw_heredoc,
+                env={**os.environ, 'FAKE_GZIP_MODE': 'split'},
+                capture_output=True, timeout=5)
+            self.assertEqual(split_ok.returncode, 0, split_ok.stderr.decode(errors='replace'))
+            for payload, target in items:
+                self.assertEqual(Path(target).read_bytes(), payload)
+
+            for mode, expected_err in (('trunc_hdr', b'truncated header'),
+                                       ('trunc_body', b'truncated'),
+                                       ('exit_err', b'gzip failed')):
+                bad_stream = subprocess.run(
+                    ['perl', '-e', stream_script],
+                    input=raw_heredoc,
+                    env={**os.environ, 'FAKE_GZIP_MODE': mode},
+                    capture_output=True, timeout=5)
+                self.assertNotEqual(bad_stream.returncode, 0)
+                self.assertIn(expected_err, bad_stream.stderr)
+                self.assertNotIn(b'N00_BATCH_UPLOAD_OK', bad_stream.stdout)
+
+    def test_wait_shell_ready_validates_roles_including_systemui(self):
+        helper = SCRIPTS / 'wait-shell-ready-guest.pl'
+        source = helper.read_text()
+        self.assertIn("$role eq 'systemui'", source)
+        self.assertIn('_MEEGOTOUCH_STATUSBAR_PROPERTY_WINDOW', source)
+        self.assertIn('_MEEGOTOUCH_STATUSBAR_PIXMAP', source)
+        for args in ([], ['unknown'], ['systemui', 'extra']):
+            result = subprocess.run(['perl', '-I', str(SCRIPTS), str(helper), *args],
+                                    capture_output=True, text=True, timeout=3)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('role must be compositor, compositor-owner, home or systemui', result.stderr)
 
 
 if __name__ == '__main__':

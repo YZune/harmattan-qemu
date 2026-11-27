@@ -1,6 +1,10 @@
 import importlib.util
+import os
 from pathlib import Path
+import shlex
 import subprocess
+import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -126,6 +130,112 @@ class OrientationTests(unittest.TestCase):
         for args in (['start', 'left; reboot'], ['unknown', 'left'], ['start'], []):
             result = subprocess.run(['sh', str(script), *args], capture_output=True, timeout=5)
             self.assertEqual(result.returncode, 2)
+        for bad_wait in ('0', '-1', '31', 'invalid'):
+            result = subprocess.run(
+                ['sh', str(script), 'inspect', 'left'],
+                env={**os.environ, 'N00_ORIENTATION_WAIT_SECONDS': bad_wait},
+                capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 2)
+
+    def test_start_shares_deadline_across_preprobe_dbus_timeouts_and_sleeps(self):
+        script_path = ROOT / 'scripts/harmattan-qemu/orientation-guest.sh'
+        source = script_path.read_text()
+        self.assertIn('wait_budget=${N00_ORIENTATION_WAIT_SECONDS:-30}', source)
+        helper_fn = source[source.index('remaining_timeout_ms() {\n'):
+                           source.index('\nedge=${2:-}')]
+        tail = source[source.index('provider_pid=$(cat "$base/pid")\n'):
+                      source.index('provider_pid=$(cat "$base/pid")\nprintf \'N00_ORIENTATION_PROCESS')]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = root / 'pose'
+            proc = root / 'proc'
+            base.mkdir()
+            provider_bin = base / 'provider'
+            provider_bin.write_text('#!/bin/sh\n')
+            provider_bin.chmod(0o755)
+            (base / 'provider.log').write_text('starting without ready marker\n')
+            sleeper = subprocess.Popen(['perl', '-e', 'sleep 60'])
+            try:
+                (base / 'pid').write_text(f'{sleeper.pid}\n')
+                pid_proc = proc / str(sleeper.pid)
+                pid_proc.mkdir(parents=True)
+                (pid_proc / 'exe').symlink_to(provider_bin)
+                calls = root / 'calls.log'
+                adapted_tail = tail.replace('/proc/', f'{proc}/')
+                harness = (
+                    'set -eu\n'
+                    f'base={shlex.quote(str(base))}\n'
+                    f'calls={shlex.quote(str(calls))}\n'
+                    'edge=left\n'
+                    'deadline=$(perl -MTime::HiRes=time -e \'printf "%.6f\\n", time + $ARGV[0]\' "$N00_ORIENTATION_WAIT_SECONDS")\n' +
+                    helper_fn + '\n'
+                    'get_value() {\n'
+                    '    prop=$1\n'
+                    '    timeout_ms=$2\n'
+                    '    printf "%s:%s\\n" "$prop" "$timeout_ms" >> "$calls"\n'
+                    '    if [ "${MOCK_TOPEDGE_OK:-0}" = 1 ] && [ "$prop" = Screen/TopEdge ]; then\n'
+                    '        perl -MTime::HiRes=sleep -e \'sleep 0.1\'\n'
+                    '        printf \'   variant string "left"\\n   uint64 1\\n\'\n'
+                    '        return 0\n'
+                    '    fi\n'
+                    '    max_sleep=${MOCK_MAX_SLEEP:-0.25}\n'
+                    '    perl -MTime::HiRes=sleep -e \'sleep($ARGV[0] / 1000 < $ARGV[1] ? $ARGV[0] / 1000 : $ARGV[1])\' "$timeout_ms" "$max_sleep"\n'
+                    '    return 1\n'
+                    '}\n'
+                    'set -- start left\n' +
+                    adapted_tail
+                )
+                # Case 1: provider.log already has ready value so pre-probe exits fast,
+                # then timed-out queries + sleeps must still stop at the shared 0.75s deadline
+                # instead of running 50 attempts (~22.5s).
+                (base / 'provider.log').write_text('N00_ORIENTATION_VALUE edge=left flat=0\n')
+                started = time.monotonic()
+                res = subprocess.run(
+                    ['/bin/sh', '-c', harness],
+                    env={**os.environ, 'N00_ORIENTATION_WAIT_SECONDS': '0.75'},
+                    capture_output=True, text=True, timeout=4)
+                elapsed = time.monotonic() - started
+                self.assertNotEqual(res.returncode, 0)
+                self.assertLess(elapsed, 1.3)
+                recorded = [int(x.split(':', 1)[1]) for x in calls.read_text().splitlines()]
+                self.assertGreaterEqual(len(recorded), 2)
+                self.assertLess(len(recorded), 6)
+                self.assertLess(recorded[-1], 750)
+
+                # Case 2: provider.log never becomes ready; pre-probe + queries share the same budget.
+                calls.write_text('')
+                (base / 'provider.log').write_text('still starting\n')
+                started2 = time.monotonic()
+                res2 = subprocess.run(
+                    ['/bin/sh', '-c', harness],
+                    env={**os.environ, 'N00_ORIENTATION_WAIT_SECONDS': '0.5'},
+                    capture_output=True, text=True, timeout=4)
+                elapsed2 = time.monotonic() - started2
+                self.assertNotEqual(res2.returncode, 0)
+                self.assertLess(elapsed2, 1.0)
+                self.assertEqual(calls.read_text(), '')
+
+                # Case 3: Screen/TopEdge succeeds, then Position/IsFlat hangs; IsFlat must
+                # use the remaining deadline ms rather than a fixed 2000ms timeout.
+                calls.write_text('')
+                (base / 'provider.log').write_text('N00_ORIENTATION_VALUE edge=left flat=0\n')
+                started3 = time.monotonic()
+                res3 = subprocess.run(
+                    ['/bin/sh', '-c', harness],
+                    env={**os.environ, 'N00_ORIENTATION_WAIT_SECONDS': '0.5',
+                         'MOCK_TOPEDGE_OK': '1', 'MOCK_MAX_SLEEP': '2.0'},
+                    capture_output=True, text=True, timeout=4)
+                elapsed3 = time.monotonic() - started3
+                self.assertNotEqual(res3.returncode, 0)
+                self.assertLess(elapsed3, 1.0)
+                flat_calls = [int(x.split(':', 1)[1])
+                              for x in calls.read_text().splitlines()
+                              if x.startswith('Position/IsFlat:')]
+                self.assertEqual(len(flat_calls), 1)
+                self.assertLess(flat_calls[0], 450)
+            finally:
+                sleeper.terminate()
+                sleeper.wait(timeout=2)
 
     def test_failed_frame_report_keeps_full_native_difference(self):
         initial, images = frames()

@@ -2,7 +2,7 @@
 
 [简体中文](performance.zh-CN.md) · [Building](building.md) · [Validation](performance-validation.json)
 
-Normal source launches and the combined usability regression now wait for actual compositor and Home readiness. The old unconditional compositor/Home sleeps are replaced by X11 ownership, original window identity and geometry, real compositor initialization events, and a nonempty Home frame that remains unchanged for five seconds. The original scrollbar must finish fading. Once that five-second quiet period finishes, the settled phase collects its second process, service, X11 and framebuffer checkpoint immediately instead of sleeping another five seconds; fixed-wait runs and the early-input diagnostic retain the separate five-second settled wait. Clock masking, the input guard, executable identities, graphics error checks and animation validators remain in place. A missing or unstable desktop fails; it is not reported as a fast startup.
+Normal source launches and the combined usability regression now wait for actual compositor and Home readiness. The old unconditional compositor/Home sleeps are replaced by X11 ownership, original window identity and geometry, real compositor initialization events, and a nonempty Home frame that remains unchanged for five seconds. The original scrollbar must finish fading. Initial guest helpers are uploaded in one compressed archive, pre-Home daemon sockets and logs are polled at 20–50 ms instead of one-second sleeps, and once the five-second Home quiet period finishes, the settled phase collects its second process, service, X11 and framebuffer checkpoint immediately instead of sleeping another five seconds; fixed-wait runs and the early-input diagnostic retain the separate five-second settled wait. Clock masking, the input guard, executable identities, graphics error checks and animation validators remain in place. A missing or unstable desktop fails; it is not reported as a fast startup.
 
 On the Cocoa readiness path with the original input method enabled, Home maps once the original compositor and System UI have started. The controller observes Home pixels while Maliit initializes, reuses unchanged raw readiness captures without repeating rotation or color-counting work, and verifies that the Home and settled checkpoints still match the settled readiness frame. The observation completes after Maliit reports completion and the current Home frame meets the full quiet period. The boot movie starts when Home launches. The interactive launcher validates both services, compares the Home and settled frames, and checks the input barrier through bounded 20 ms log polling before enabling interaction.
 
@@ -95,6 +95,19 @@ Removing the duplicate five-second sleep on non-input `ready` launches (while re
 | Default Cocoa window | 35.61 s (7.93 s); earlier 43.28 s | 30.70, 30.47 s | 10.08, 10.51 s | 1.35, 1.65 s |
 
 Even with Maliit taking 10.08–10.51 seconds, both default Cocoa window runs reached `READY` in 30.47–30.70 seconds and exited cleanly, saving about 6.3–6.6 seconds in post-`home_settle` checks (and about 12.6–12.8 seconds relative to the earlier 43.28-second Cocoa observation). The `ready` early-input diagnostic retained its 5.36-second `settled` wait, discarded four early clicks and passed the Calculator check.
+
+## Pre-Home polling and helper upload
+
+In the 30.47–30.70-second Cocoa runs above, pre-Home preparation still uploaded 10–11 guest files one serial heredoc at a time (`guest_preparation`: 1.31 s), waited in one-second shell loops for `dsme`/`iphb`, the D-Bus/Xorg sockets, the startup-input guard log (`bootstrap`: 3.45 s), the virtual orientation provider (`orientation_start`: 1.31 s) and the theme daemon socket (`theme`: 1.08–2.10 s), and ran early `md5sum`/`dbus-send` polls on `sysuid` and `meego-im-uiserver` before their X11 statusbar pixmap or keyboard plugin and abstract socket existed.
+
+Uploading the initial guest helpers in one length-prefixed gzip archive, replacing the one-second socket, log and orientation waits with 20–50 ms Perl checks, and waiting on the `ready` path for `sysuid` X11 statusbar readiness and `meego-im-uiserver` plugin/socket readiness before entering their unchanged D-Bus report loops produced these timings on the same M5 Max, QEMU binary and PR1.3 guest:
+
+| Mode | Before (`02e7909`) | After (`READY`) | `bootstrap` | `orientation_start` | `Maliit` (`home_settle`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Headless `--startup-headless-diagnostic` | 28.91, 29.10 s | 26.13, 25.02 s | 1.24, 1.29 s | 0.36, 0.42 s | 9 s (12.92 s), 8 s (10.77 s) |
+| Default Cocoa window | 30.70, 30.47 s | 25.26, 24.93 s | 1.21, 1.30 s | 0.37, 0.37 s | 8 s (12.16 s), 8 s (11.83 s) |
+
+`guest_preparation` dropped from 1.31 to 0.62–0.67 seconds, `bootstrap` dropped by about 2.2 seconds, `orientation_start` dropped by about 0.9 seconds, and `Maliit` finished within the overlapping `home_settle` window so Home's scrollbar fade plus its required five-second quiet period governed completion. Both default Cocoa window runs reached `READY` in 24.93–25.26 seconds and exited cleanly. The `ready` early-input headless diagnostic and the audio-enabled Cocoa usability diagnostic passed.
 
 ## CPU frequency and memory
 
