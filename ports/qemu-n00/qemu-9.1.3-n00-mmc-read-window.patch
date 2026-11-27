@@ -1,0 +1,204 @@
+diff --git a/include/hw/sd/sd.h b/include/hw/sd/sd.h
+--- a/include/hw/sd/sd.h
++++ b/include/hw/sd/sd.h
+@@ -114,7 +114,8 @@
+      * Return: byte value read
+      */
+     uint8_t (*read_byte)(SDState *sd);
+-    bool (*read_block)(SDState *sd, uint8_t *data, size_t length);
++    bool (*read_block)(SDState *sd, uint8_t *data, size_t length,
++                       unsigned sectors_left);
+     bool (*receive_ready)(SDState *sd);
+     bool (*data_ready)(SDState *sd);
+     void (*set_voltage)(SDState *sd, uint16_t millivolts);
+@@ -192,7 +193,8 @@
+  */
+ void sdbus_read_data(SDBus *sdbus, void *buf, size_t length);
+ /* On failure, leaves the data and the card transfer state unchanged. */
+-bool sdbus_try_read_block(SDBus *sdbus, uint8_t *data, size_t length);
++bool sdbus_try_read_block(SDBus *sdbus, uint8_t *data, size_t length,
++                          unsigned sectors_left);
+ bool sdbus_receive_ready(SDBus *sd);
+ bool sdbus_data_ready(SDBus *sd);
+ bool sdbus_get_inserted(SDBus *sd);
+diff --git a/hw/sd/core.c b/hw/sd/core.c
+--- a/hw/sd/core.c
++++ b/hw/sd/core.c
+@@ -165,7 +165,8 @@
+  * Try a complete block without per-byte dispatch. Leave the generic byte and
+  * buffer paths available for controllers and transfers that cannot use it.
+  */
+-bool sdbus_try_read_block(SDBus *sdbus, uint8_t *data, size_t length)
++bool sdbus_try_read_block(SDBus *sdbus, uint8_t *data, size_t length,
++                          unsigned sectors_left)
+ {
+     SDState *card = get_card(sdbus);
+     SDCardClass *sc;
+@@ -175,7 +176,7 @@
+     }
+ 
+     sc = SDMMC_COMMON_GET_CLASS(card);
+-    return sc->read_block && sc->read_block(card, data, length);
++    return sc->read_block && sc->read_block(card, data, length, sectors_left);
+ }
+ 
+ bool sdbus_receive_ready(SDBus *sdbus)
+diff --git a/hw/sd/sd.c b/hw/sd/sd.c
+--- a/hw/sd/sd.c
++++ b/hw/sd/sd.c
+@@ -178,6 +178,13 @@
+     uint32_t data_offset;
+     size_t data_size;
+     uint8_t data[512];
++
++    /* Unread sectors within the active N00 read. Never saved or migrated. */
++    uint8_t read_window[16 * 512];
++    uint64_t read_window_next;
++    uint64_t read_window_generation;
++    unsigned read_window_bytes;
++    unsigned read_window_offset;
+     qemu_irq readonly_cb;
+     qemu_irq inserted_cb;
+     QEMUTimer *ocr_power_timer;
+@@ -829,6 +836,12 @@
+     return addr >> (HWBLOCK_SHIFT + SECTOR_SHIFT + WPGROUP_SHIFT);
+ }
+ 
++static void sd_invalidate_read_window(SDState *sd)
++{
++    sd->read_window_bytes = 0;
++    sd->read_window_generation++;
++}
++
+ static void sd_reset(DeviceState *dev)
+ {
+     SDState *sd = SDMMC_COMMON(dev);
+@@ -836,6 +849,7 @@
+     uint64_t size;
+     uint64_t sect;
+ 
++    sd_invalidate_read_window(sd);
+     trace_sdcard_reset();
+     if (sd->blk) {
+         blk_get_geometry(sd->blk, &sect);
+@@ -961,6 +975,7 @@
+ {
+     SDState *sd = opaque;
+ 
++    sd_invalidate_read_window(sd);
+     /* If the OCR state is not included (prior versions, or not
+      * needed), then the OCR must be set as powered up. If the OCR state
+      * is included, this will be replaced by the state restore.
+@@ -2211,6 +2226,7 @@
+     sd_rsp_type_t rtype;
+     int rsplen;
+ 
++    sd_invalidate_read_window(sd);
+     if (!sd->blk || !blk_is_inserted(sd->blk) || !sd->enable) {
+         return 0;
+     }
+@@ -2564,12 +2580,75 @@
+     return ret;
+ }
+ 
+-static bool emmc_read_block(SDState *sd, uint8_t *data, size_t length)
++static bool emmc_copy_from_read_window(SDState *sd, uint8_t *data,
++                                       size_t length, unsigned sectors_left)
++{
++    unsigned sectors = MIN(sectors_left, sizeof(sd->read_window) / length);
++    uint64_t offset = sd->data_start;
++
++    if (sectors == 0 || !sd->blk || !blk_is_inserted(sd->blk) || !sd->enable ||
++        sd->state != sd_sendingdata_state || sd->boot_part_size ||
++        (sd->card_status & (ADDRESS_ERROR | WP_VIOLATION)) ||
++        offset > sd->size || sd->size - offset < length ||
++        trace_event_get_state_backends(TRACE_SDCARD_READ_BLOCK)) {
++        sd->read_window_bytes = 0;
++        return false;
++    }
++
++    if (sd->read_window_bytes == 0 || sd->read_window_next != offset) {
++        sd->read_window_bytes = 0;
++        sectors = MIN(sectors, (sd->size - offset) / length);
++        if (sd->multi_blk_cnt) {
++            sectors = MIN(sectors, sd->multi_blk_cnt);
++        }
++        if (sectors < 2) {
++            return false;
++        }
++
++        /*
++         * Publish data only for this command. Synchronous block I/O can poll
++         * other events. A reset or new command invalidates the earlier read.
++         */
++        uint8_t window[sizeof(sd->read_window)];
++        uint64_t generation = sd->read_window_generation;
++        size_t window_bytes = sectors * length;
++
++        if (blk_pread(sd->blk, offset, window_bytes, window, 0) < 0 ||
++            sd->read_window_generation != generation ||
++            sd->data_start != offset || sd->data_offset != 0 ||
++            sd->state != sd_sendingdata_state) {
++            /* Retry this sector on the established path. */
++            return false;
++        }
++        memcpy(sd->read_window, window, window_bytes);
++        sd->read_window_next = offset;
++        sd->read_window_offset = 0;
++        sd->read_window_bytes = window_bytes;
++    }
++
++    memcpy(sd->data, sd->read_window + sd->read_window_offset, length);
++    sd->read_window_next += length;
++    sd->read_window_offset += length;
++    sd->read_window_bytes -= length;
++
++    memcpy(data, sd->data, length - 1);
++    sd->data_offset = length - 1;
++    data[length - 1] = sd_read_byte(sd);
++    return true;
++}
++
++static bool emmc_read_block(SDState *sd, uint8_t *data, size_t length,
++                            unsigned sectors_left)
+ {
+     if (length != 512 || sd->current_cmd != 18 || sd->data_offset != 0 ||
+         sd_blk_len(sd) != length ||
+         trace_event_get_state_backends(TRACE_SDCARD_READ_DATA)) {
+         return false;
++    }
++
++    if (sectors_left &&
++        emmc_copy_from_read_window(sd, data, length, sectors_left)) {
++        return true;
+     }
+ 
+     /* The first byte performs the backing read and protocol checks. */
+@@ -2601,6 +2680,7 @@
+ 
+ void sd_enable(SDState *sd, bool enable)
+ {
++    sd_invalidate_read_window(sd);
+     sd->enable = enable;
+ }
+ 
+diff --git a/hw/arm/n00_mmc_port.c b/hw/arm/n00_mmc_port.c
+--- a/hw/arm/n00_mmc_port.c
++++ b/hw/arm/n00_mmc_port.c
+@@ -342,8 +342,14 @@
+         if (host->emmc && host->blen_counter == 512 && host->fifo_len == 0) {
+             uint8_t block[512];
+             int words = sizeof(block) / sizeof(uint32_t);
+-
+-            if (sdbus_try_read_block(&host->sdbus, block, sizeof(block))) {
++            unsigned sectors_left = 0;
++
++            /* MSBS and BCE describe the remaining blocks in this command. */
++            if ((host->cmd & (1 << 5)) && (host->cmd & 2)) {
++                sectors_left = host->nblk_counter;
++            }
++            if (sdbus_try_read_block(&host->sdbus, block, sizeof(block),
++                                     sectors_left)) {
+                 for (i = 0; i < words; i++) {
+                     host->fifo[(host->fifo_start + i) & 0xff] =
+                         ldl_le_p(block + i * sizeof(uint32_t));

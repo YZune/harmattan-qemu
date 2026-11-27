@@ -115,6 +115,10 @@ fi
     uart_patch="$port_root/qemu-9.1.3-n00-uart-offset.patch"
     trackpad_patch="$port_root/qemu-9.1.3-n00-trackpad.patch"
     mmc_read_patch="$port_root/qemu-9.1.3-n00-mmc-block-read.patch"
+    mmc_window_patch="$port_root/qemu-9.1.3-n00-mmc-read-window.patch"
+    if git apply --reverse --check "$mmc_window_patch" >/dev/null 2>&1; then
+        git apply --reverse "$mmc_window_patch"
+    fi
     if git apply --reverse --check "$mmc_read_patch" >/dev/null 2>&1; then
         git apply --reverse "$mmc_read_patch"
     fi
@@ -357,6 +361,8 @@ fi
     fi
     git apply --check "$mmc_read_patch"
     git apply "$mmc_read_patch"
+    git apply --check "$mmc_window_patch"
+    git apply "$mmc_window_patch"
     if [ "$host" = Linux:x86_64 ]; then
         git apply --check "$linux_patch"
         git apply "$linux_patch"

@@ -62,6 +62,27 @@ A clean build of the maintained patch reached `READY` in 37.89 and 40.60 seconds
 
 A default Cocoa window reached `READY` in 40.32 seconds and exited cleanly. The Cocoa usability diagnostic passed with audio enabled. The storage diagnostic verified identical system and home files after a profile restart and isolation of an independent snapshot. The checksums of two single-sector reads and one 64 KiB read matched the host disk clone.
 
+## Maliit startup variability
+
+On the eMMC sector-copy build, two guest traces observed the original keyboard plugin mapped 0.66–0.89 seconds after launch. The first D-Bus owner query replied in 60–70 ms. The address method first replied 12.02–12.48 seconds after launch. Earlier address calls returned `NoReply` after the two-second reply timeout. The process was sampled waiting for file pages and buffers while the entire guest read 73.1–73.6 MiB through MMC. [D-Bus reply timeout](https://dbus.freedesktop.org/doc/dbus-send.1.html)
+
+The 16.18-second run recorded five one-second process-state waits and three failed address queries. The 11.69-second run recorded three state waits and two failed address queries. The extra two state waits and one two-second reply timeout account for about four seconds of the difference.
+
+Allowing the first address call ten seconds, with the same two-second timeout on retries, reduced failed address calls to one per run. In two runs per variant, the Maliit median moved from 13.52 to 13.09 seconds. The gain was within the observed run-to-run variation.
+
+The [bounded eMMC read patch](../ports/qemu-n00/qemu-9.1.3-n00-mmc-read-window.patch) gathers at most 16 sectors from the remaining blocks in one N00 eMMC `CMD18` request. The controller still receives each sector at its original FIFO and DMA boundaries. New commands and resets discard the pending data. Each sector goes through the existing path when batching is unavailable or a backing read fails.
+
+Four runs per variant alternated on the same experimental binary, M5 Max and PR1.3 guest. Each run used an independent snapshot with audio and networking disabled.
+
+| Reads from the backing device | Startup median | Startup range | Maliit median | Maliit range |
+| --- | ---: | ---: | ---: | ---: |
+| One sector at a time | 37.28 s | 35.67–39.29 s | 11.58 s | 11.29–14.06 s |
+| Up to 16 sectors within a command | 35.47 s | 33.11–37.10 s | 9.94 s | 8.84–10.96 s |
+
+In a second comparison using the maintained invalidation and fallback logic, two runs per variant moved the startup median from 37.37 to 36.67 seconds and the Maliit median from 11.50 to 10.04 seconds. The ordinary clean build reached `READY` in 38.82 and 43.23 seconds headlessly, with Maliit using 11.01 and 16.51 seconds. A default Cocoa window reached `READY` in 43.28 seconds, with 10.25 seconds in Maliit, and exited cleanly. In that run, post-Home checks accounted for most of the difference from the earlier 40.32-second Cocoa run.
+
+The audio-enabled Cocoa usability and profile restart diagnostics passed. Single-sector and 64 KiB reads matched the host clone by checksum. Two writes to the same 256 KiB guest file each matched their expected checksum after sync and a guest page-cache drop.
+
 ## CPU frequency and memory
 
 This board currently accepts exactly **512 MiB**, one **Cortex-A8**, and runs the ARM32 guest through TCG on the native ARM64 host. See the maintained [board patch](../ports/qemu-n00/qemu-9.1.3-n00.patch). `-m 1G` and additional vCPUs do not fit this board model. More RAM would first require compatible SDRAM mapping, boot information and guest-kernel validation.
