@@ -181,12 +181,15 @@
      "/tmp/hq-exp31-orig",
      "/tmp/hq-exp32",
      "/tmp/hq-exp38",
-     "/tmp/hq-exp40"
+     "/tmp/hq-exp40",
+     "/tmp/hq-exp41c",
+     "/tmp/hq-exp42"
     ],
     "negative_experiments": [
      "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
      "Removing QT_IM_MODULE=MInputContext from the applauncherd environment did not fix the Calculator reopen (run.ty5BK8). Reverted."
-    ]
+    ],
+    "outbound_libdbus_probe": "Probe-only LD_PRELOAD interposer on dbus_connection_send* in the app: /tmp/n00-dbus-probe.log had 44 method calls at startup (contextkit subscriptions, RequestName com.nokia.notes, get_wall_clock_info, Maliit address Get) and no outbound call after the editor tap. The boosted process does not reach the client-side showInputMethod call."
    }
   },
   "chinese_notes_launcher": {

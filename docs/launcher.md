@@ -172,11 +172,17 @@ What the current evidence shows about that blocker:
   keyboard styles and MIm* widgets are already built when the IME starts. After
   the tap the IME log gains no line, the keyboard window (`00a00002`) stays
   `map=0`, and none of the recorded motion frames during the show interval
-  contains a keyboard (the same probe on the direct path maps `00c00002`).
+  contains a keyboard (the same probe on the direct path maps `00c00002`);
+- a temporary probe-only interposer on the app's outbound libdbus send calls
+  recorded 44 method calls at startup (contextkit subscription traffic,
+  `RequestName com.nokia.notes`, `get_wall_clock_info`, the Maliit address
+  `Get`) and **no outbound call at all after the editor tap**. So the boosted
+  process does not reach the client-side `showInputMethod` call; this is not an
+  IME-side map refusal.
 
 So the plugin initialisation and the private-bus connection exist; the missing
-step is somewhere between the editor getting focus and the keyboard window
-being mapped, and is not yet resolved.
+step is the client-side show trigger after the editor gains focus (the caret is
+visible in the editor frame), and is not yet resolved.
 
 Because of the Notes blocker this stage is **not accepted** and the PR is a
 draft. Nothing here is a device claim: this remains a QEMU experiment.
