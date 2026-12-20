@@ -5,11 +5,12 @@
 This is a work-in-progress, opt-in experiment. It restores the original PR1.3
 `invoker → applauncherd → M/E Booster → application` launch chain in this QEMU
 guest without changing the default direct-invoker path. **The Calculator
-diagnostic passes end to end. In original mode the Notes keyboard probe now
-shows the Maliit keyboard and passes every typing, save, read-back and pixel
-check; the strict keyboard show/hide motion gate still fails because each
-transition contains a short full-black flash, so the stage is not accepted
-yet**: see [what is verified and what is blocked](#what-is-verified-and-what-is-blocked).
+and Chinese original-mode diagnostics pass end to end. In original mode the
+English Notes keyboard probe now shows the Maliit keyboard and passes every
+typing, save, read-back and pixel check; the strict keyboard show/hide motion
+gate still fails because each transition contains a short full-black flash, so
+the stage is not accepted yet**: see
+[what is verified and what is blocked](#what-is-verified-and-what-is-blocked).
 
 ## What the mode restores
 
@@ -134,9 +135,9 @@ Two further environment details belong to the same QEMU adaptation:
 ## Run it
 
 These commands are implemented as an opt-in mode and are not part of the
-default regression set. Calculator passes; the Notes-based ones now show the
-keyboard and pass the functional checks but still fail the keyboard transition
-gate described below:
+default regression set. Calculator and the Chinese session pass; the English
+Notes probe shows the keyboard and passes the functional checks but still fails
+the keyboard transition gate described below:
 
 ```sh
 HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic
@@ -174,16 +175,15 @@ Verified in the recorded runs (see the [validation record](launcher-validation.j
 | Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions) still passes unchanged. |
 | Notes through the original chain | PARTIAL — boosted Notes (PID 493 in `run.Ou8nhs`) opens its original "Add your first note" screen and editor; after the editor tap the Maliit keyboard window (`00a00002`) is mapped (`map=2`), the probe types `Qemu` with real text responses and Backspace, the saved note is read back from the real Notes database (`51656D75`), the uppercase/lowercase/symbol/reopen keyboard pixel hashes match the pinned layouts, the popup band is clean, and the original launcher/Notes identity checks pass for every stage. |
 | Notes keyboard show/hide transitions | FAIL — the strict show/hide motion gate finds full-black frames in all four transitions of `run.Ou8nhs`: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s (direct baseline `run.8pLBxg`: 0 samples). The black frame is a whole-screen clear that appears right after the keyboard slide animation ends; after it the previous frame returns. Cause not yet identified. |
-| Chinese launcher run | NOT REVALIDATED after the MApplication-reuse change. The earlier run (`run.EdP1M6`) was blocked by the then-unmapped keyboard; with the keyboard now mapping in English its Chinese counterpart still has to be run. |
+| Chinese launcher run | PASS — `run.O71Qat`: original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin in original mode; the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidates and commit work, the saved note reads back as 你好 from the real Notes database, the launcher identity blocks pass for every stage, and the original Home frame returns. |
 
 Still blocked in this draft:
 
 1. **Keyboard show/hide black flash.** The keyboard appears and every typing /
-   save / pixel / identity check passes, but the motion gate that the default
-   path passes with zero black samples reports a full-black flash in every
+   save / pixel / identity check passes (and the Chinese Pinyin probe passes
+   end to end), but the English probe's motion gate, which the default path
+   passes with zero black samples, reports a full-black flash in every
    keyboard transition. The gate is kept strict.
-2. **Chinese Notes typing/saving.** Once the transition gate is resolved the
-   Chinese Pinyin probe has to be rerun against the fixed chain.
 
 What the current evidence shows about the show-path root cause:
 
@@ -226,9 +226,6 @@ draft. Nothing here is a device claim: this remains a QEMU experiment.
   `QT_GRAPHICSSYSTEM=raster`. Splash and animation handoff (PR 2.3) stay off.
 - E-booster applications, `--type=e`, and any application other than Calculator
   and Notes.
-- Chinese Notes typing/saving through the original chain (not revalidated
-  after the MApplication-reuse change); the direct `--chinese-headless-diagnostic`
-  baseline is unchanged.
 - Performance pairs: the stage has no READY / cold-start / warm-resume paired
   timings yet; the Qt prewarm cost during startup is not measured here.
 - Physical display/input behavior, frame rate, persistent profiles and

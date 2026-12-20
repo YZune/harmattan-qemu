@@ -1,6 +1,6 @@
 {
  "date": "2026-12-21",
- "status": "DRAFT_PARTIAL — Calculator passes; in original mode the Notes keyboard now maps and passes every typing/save/read-back/pixel/identity check, but the strict keyboard show/hide motion gate fails on full-black transition frames; not accepted",
+ "status": "DRAFT_PARTIAL — Calculator and the Chinese original-mode Notes session pass; the English original-mode Notes probe passes every functional/keyboard/pixel/identity check but the strict keyboard show/hide motion gate fails on full-black transition frames; not accepted",
  "base_commit": "2416d43319933428680c7528d65de538b1190f39",
  "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, full Calculator workflow (cold open, 2+3=5, return, same-instance resume via the original single-instance plugin, final return) and draft Notes launch. Notes keyboard input, Chinese Pinyin typing, paired performance and shared theme/splash remain blocked or out of scope.",
  "host": {
@@ -242,11 +242,12 @@
    "superseded_result": "The earlier run.cS2u9V (keyboard map=0) and the round-5 probe conclusion that showInputMethod was a no-op are superseded by the MApplication-recreation root cause and the cache-reuse fix."
   },
   "chinese_notes_launcher": {
-   "status": "NOT REVALIDATED after the MApplication-reuse change",
-   "run": "run.EdP1M6/ui (earlier, before the reuse fix)",
-   "command": "sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-chinese-headless-diagnostic",
-   "observed": "Earlier run: original launcher started; boosted Notes PID 528 opened; keyboard window 00a00002 stayed map=0 in all 7 stages and active window was Home from layout_zh onward, so the validator raised \"original Notes window is not focused in Chinese run\". After the MApplication-reuse fix the English keyboard maps and types; the Chinese probe has not been rerun yet.",
-   "cause": "The earlier run was blocked by the then-unmapped Maliit keyboard (same root cause as notes_keyboard_input); the transition flash gate may also affect the Chinese run."
+   "status": "PASS",
+   "run": "run.O71Qat/ui",
+   "command": "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-chinese-headless-diagnostic",
+   "observed": "Original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin keyboard all validated in original mode: the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidate selection and commit work, the saved note reads back as 你好 from the real Notes database, the launcher state blocks for every stage pass identity validation, and the original Home frame returns (chinese-result.json passed=True, functional_checks_passed=True).",
+   "adapter_sha256": "5488138d223e74dc55f5717af981047c0e26b92fac81c8ab9ece10867eaa0667",
+   "previous_run": "run.EdP1M6/ui (before the MApplication-reuse fix; keyboard unmapped, failed)"
   },
   "paired_performance": {
    "status": "NOT RUN",
@@ -295,9 +296,8 @@
   }
  },
  "blockers": [
-  "Notes keyboard show/hide: full-black frames in all four transitions of the original-mode run (show 0.26 s, hide-save 0.09 s, show-again 0.39 s, hide-cancel 0.06 s; direct baseline 0). The whole screen clears to black right after the keyboard slide animation ends, then the previous frame returns. Cause not identified; the strict transition gate is kept.",
-  "Chinese Notes typing/saving through the original chain has not been revalidated after the MApplication-reuse fix (the earlier run was blocked by the then-unmapped keyboard).",
-  "Notes same-instance resume through the single-instance option is not validated (the keyboard probe stops at the transition gate before the resume path)."
+  "Notes keyboard show/hide: full-black frames in all four transitions of the original-mode English run (show 0.26 s, hide-save 0.09 s, show-again 0.39 s, hide-cancel 0.06 s; direct baseline 0). The whole screen clears to black right after the keyboard slide animation ends, then the previous frame returns. Cause not identified; the strict transition gate is kept.",
+  "Notes same-instance resume through the single-instance option is not validated (the English keyboard probe stops at the transition gate before the resume path)."
  ],
  "commands": [
   "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
@@ -308,7 +308,6 @@
   "python3 scripts/check-public-tree.py"
  ],
  "not_tested": [
-  "Chinese Notes typing/saving through the original chain after the MApplication-reuse change.",
   "Notes same-instance resume through the single-instance option.",
   "Shared theme (PR 2.2) and splash/animation handoff (PR 2.3).",
   "E-booster applications, --type=e, Clock/Calendar/Settings or any app other than Calculator and Notes.",

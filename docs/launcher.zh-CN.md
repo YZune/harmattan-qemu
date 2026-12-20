@@ -4,10 +4,10 @@
 
 这是一个进行中的可选实验。它在当前 QEMU 客户机中恢复原版 PR1.3 的
 `invoker → applauncherd → M/E Booster → 应用` 启动链，不改变默认的
-direct-invoker 路径。**Calculator 诊断已端到端通过。原版模式下 Notes 键盘探针现在
-能弹出 Maliit 键盘并通过全部输入、保存、回读与像素检查；但严格的键盘显示/隐藏
-运动门禁仍会失败——每次转场都有一段全黑闪烁，因此本阶段尚未被接受**：详见
-[已验证与受阻项](#已验证与受阻项)。
+direct-invoker 路径。**Calculator 与中文原版模式诊断均已端到端通过。原版模式下英文 Notes
+键盘探针现在能弹出 Maliit 键盘并通过全部输入、保存、回读与像素检查；但严格的键盘
+显示/隐藏运动门禁仍会失败——每次转场都有一段全黑闪烁，因此本阶段尚未被接受**：
+详见[已验证与受阻项](#已验证与受阻项)。
 
 ## 本模式恢复的内容
 
@@ -107,8 +107,8 @@ Qt 图形系统**不**通过 `-graphicssystem` 参数传入。applauncherd 环�
 
 ## 运行
 
-以下命令已作为可选模式实现，不属于默认回归集合。Calculator 已通过；基于 Notes 的
-诊断现在能弹出键盘并通过功能检查，但仍会在下面描述的键盘转场门禁处失败：
+以下命令已作为可选模式实现，不属于默认回归集合。Calculator 与中文会话已通过；
+英文 Notes 探针现在能弹出键盘并通过功能检查，但仍会在下面描述的键盘转场门禁处失败：
 
 ```sh
 HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic
@@ -143,14 +143,13 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
 | 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场）保持通过。 |
 | 经原版链的 Notes | 部分通过——boosted Notes（`run.Ou8nhs` 中 PID 493）打开原版 “Add your first note” 画面与编辑器；点击编辑区后 Maliit 键盘窗口（`00a00002`）映射（`map=2`），探针输入 `Qemu` 并测得真实文本响应与 Backspace，保存的笔记从真实 Notes 数据库回读（`51656D75`），大写/小写/符号/重开键盘像素哈希与锁定布局一致，弹窗带干净，每个阶段的原版启动器/Notes 身份检查都通过。 |
 | Notes 键盘显示/隐藏转场 | 失败——严格的 show/hide 运动门禁在 `run.Ou8nhs` 的四个转场中都发现全黑帧：show 20 个采样 / 0.26 s，hide-save 7 / 0.09 s，show-again 29 / 0.39 s，hide-cancel 5 / 0.06 s（direct 基线 `run.8pLBxg`：0 个）。黑色帧是键盘滑入动画刚结束时出现的整屏清空，随后前一帧又回来。原因尚未查明。 |
-| 中文启动器运行 | 在 MApplication 复用修复后尚未重新验证。早先的运行（`run.EdP1M6`）受阻于当时未映射的键盘；英文探针现已能映射键盘，其对应的中文运行仍需执行。 |
+| 中文启动器运行 | 通过——`run.O71Qat`：原版启动器、System UI 字体、中文 locale/catalog 与 Sogou 拼音均在原版模式下完成校验；Maliit 键盘在全部 7 个拼音阶段映射，布局切换、候选与上屏正常，保存的笔记从真实 Notes 数据库回读为“你好”，每个阶段的启动器身份块通过，最终返回原版 Home 画面。 |
 
 本稿中仍受阻的项：
 
-1. **键盘显示/隐藏的全黑闪烁。** 键盘能够出现，所有输入/保存/像素/身份检查都通过，
-   但 direct 路径以 0 个黑采样通过的转场门禁，在这里每次键盘转场都报全黑帧。门禁仍
-   保持严格。
-2. **中文 Notes 输入/保存。** 转场门禁解决后，还需对修复后的链重新运行中文拼音探针。
+1. **键盘显示/隐藏的全黑闪烁。** 键盘能够出现，所有输入/保存/像素/身份检查都通过
+   （中文拼音探针也端到端通过），但 direct 路径以 0 个黑采样通过的英文探针转场门禁，
+   在这里每次键盘转场都报全黑帧。门禁仍保持严格。
 
 目前证据对 show 路径根因的说明：
 
@@ -186,8 +185,6 @@ QEMU 实验。
 - 共享主题（PR 2.2）：本模式仍使用 `-local-theme` 与 `QT_GRAPHICSSYSTEM=raster`；
   splash 与动画交接（PR 2.3）保持关闭。
 - E-booster 应用、`--type=e`，以及 Calculator 与 Notes 之外的任何应用。
-- 经原版链的中文 Notes 输入/保存（在 MApplication 复用修改后尚未重新验证）；direct
-  的 `--chinese-headless-diagnostic` 基线不变。
 - 性能配对：本阶段尚无 READY / 冷启动 / 热恢复配对计时；启动期间的 Qt 预热开销未在
   此测量。
 - 物理显示/输入行为、帧率、持久化配置与非快照使用。
