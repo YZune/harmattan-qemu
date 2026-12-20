@@ -118,6 +118,23 @@ report_launcher_state() {
             /usr/share/dbus-1/services/com.nokia.notes.service; do
         grep '^Exec=' "$launcher_exec" | sed "s|^|N00_LAUNCHER_DESKTOP $launcher_exec |"
     done
+    # applauncherd forks a fresh booster when an app takes over one; briefly
+    # the new child still carries the daemon task name (applauncherd.bi) before
+    # it is renamed booster-*.  Wait a bounded moment for that transient name so
+    # the snapshot does not misreport it as a second daemon.
+    launcher_settle=0
+    while [ "$launcher_settle" -lt 20 ]; do
+        launcher_named=0
+        for launcher_proc in /proc/[0-9]*; do
+            launcher_exe=$(readlink "$launcher_proc/exe" 2>/dev/null || true)
+            [ "$launcher_exe" = /usr/bin/applauncherd.bin ] || continue
+            launcher_comm=$(sed -n 's/^Name:[[:space:]]*//p' "$launcher_proc/status" 2>/dev/null | head -1)
+            case "$launcher_comm" in applauncherd*) launcher_named=$((launcher_named + 1)) ;; esac
+        done
+        [ "$launcher_named" -le 1 ] && break
+        launcher_settle=$((launcher_settle + 1))
+        sleep 0.1
+    done
     for launcher_proc in /proc/[0-9]*; do
         [ -d "$launcher_proc" ] || continue
         launcher_pid=${launcher_proc#/proc/}

@@ -109,7 +109,10 @@ sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-headless-diagnostic
 原版模式只接受原版 System UI 与 Maliit 键盘，要求关闭 splash，且不组合
 power/call/lockscreen/startup-input 或 direct-invoker shell 输入。启动器状态块与现有
 Calculator、Keyboard Notes、Chinese Notes 观察一同上报，并在旧检查前剥离；每个原版
-模式观察必须恰好带有一个启动器状态块，且应用 PID 与之对应。
+模式观察必须恰好带有一个启动器状态块，且应用 PID 与之对应。应用接管 booster 时，
+applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applauncherd*`；客户机
+状态报告在分类进程前最多等待 2 s（0.1 s 步进）让该瞬态名称变为 `booster-*`，
+因此“恰好一个守护进程”的规则保持严格，同时避免该 fork 竞态。
 
 ## 已验证与受阻项
 

@@ -189,7 +189,8 @@
     ],
     "negative_experiments": [
      "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
-     "Removing QT_IM_MODULE=MInputContext from the applauncherd environment did not fix the Calculator reopen (run.ty5BK8). Reverted."
+     "Removing QT_IM_MODULE=MInputContext from the applauncherd environment did not fix the Calculator reopen (run.ty5BK8). Reverted.",
+     "Removing QT_GRAPHICSSYSTEM=raster and M_FORCE_LOCAL_THEME=1 from the applauncherd (daemon/booster/app) environment: the keyboard window still stays map=0 and the keyboard-editor/typed frames are identical (no keyboard). The typing loop only 'observed' text-region changes from cursor/tap effects and got through all stages, then validation exposed a transient fork-name race (a newly forked M booster still had Name applauncherd.bi, producing two daemon roles -> 'expected exactly one original applauncherd process'); run.ThmzKi, reverted."
     ],
     "outbound_libdbus_probe": "Probe-only LD_PRELOAD interposer on dbus_connection_send* in the app: /tmp/n00-dbus-probe.log had 44 method calls after the app load (contextkit subscriptions, RequestName com.nokia.notes, get_wall_clock_info, ...) and the same 44 after the editor tap - no new outbound call. The boosted process does not reach the client-side showInputMethod call.",
     "booster_prewarm_input_context": {
@@ -197,7 +198,8 @@
      "booster_m_threads": "3 tasks before launch; 4 after Notes is loaded",
      "app_is_booster": "after the Notes icon tap pidof notes == pidof booster-m (same PID, e.g. 376): the booster process itself becomes the app in place, carrying the prewarmed QInputContext",
      "probe": "/tmp/hq-exp44 (run probe.3k_6qg7w)"
-    }
+    },
+    "transient_fork_race": "report_launcher_state now waits (bounded 2 s, 0.1 s steps) while more than one applauncherd.bin process still has Name applauncherd*: applauncherd forks a fresh booster when an app takes over one and that child briefly carries the daemon task name before being renamed booster-*. This keeps the existing exact-one-daemon validation; the race was observed in run.ThmzKi."
    }
   },
   "chinese_notes_launcher": {
@@ -220,6 +222,10 @@
   "adapter_forwarding": {
    "status": "PASS",
    "note": "Calculator original diagnostic passed again with the forwarding adapter (run.ciGzMD/ui); no adapter grant changed."
+  },
+  "launcher_state_settle": {
+   "status": "implemented; syntax-checked",
+   "scope": "bounded settle loop in launcher-guest.sh report_launcher_state for the transient fork-name of a new booster; observed race run.ThmzKi"
   }
  },
  "blockers": [

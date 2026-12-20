@@ -128,7 +128,11 @@ keyboard, no splash, no power/call/lockscreen/startup-input exercise, and no
 direct-invoker shell input. The launcher state block is reported alongside the
 existing Calculator, Keyboard Notes and Chinese Notes inspections and stripped
 before the legacy checks; each original-mode observation must carry exactly one
-launcher state block and the matching app PID.
+launcher state block and the matching app PID. When an application takes over a
+booster, applauncherd forks a fresh booster whose task name still reads
+`applauncherd*` for a moment; the guest state report waits up to 2 s (0.1 s
+steps) for that transient name to become `booster-*` before classifying
+processes, so the exact-one-daemon rule stays strict without a fork race.
 
 ## What is verified and what is blocked
 
