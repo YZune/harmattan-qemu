@@ -6,6 +6,8 @@
 
 新增可选的[简体中文与搜狗拼音会话](chinese.zh-CN.md)，选择原版 PR1.3 中文翻译、MHei 字体与英语/拼音双键盘布局。其 GConf 覆盖使用会话私有源，因此关闭该选项后持久档案会恢复先前的语言与键盘布局。[验证记录](chinese-validation.json)包含宿主测试、十九个锁定资源摘要、480×864 显示面上的中文 Home/Notes 渲染、经 QMP 触摸完成 `nihao` → `你好` 候选上屏、Notes 保存和只读数据库检查，以及开启/关闭档案回归。这只是第一阶段，启动服务、splash、480×854 画布和服务整合仍未完成。
 
+可选的[原版 PR1.3 启动服务阶段](launcher.zh-CN.md)仍为**草稿**：其 QEMU 专用凭证适配器启动原版 invoker、applauncherd 与 M/E/Q/D booster，[验证记录](launcher-validation.json)覆盖锁定的链身份以及 Calculator 冷启动、`2 + 3 = 5` 与返回。Calculator 同实例恢复与 Notes 键盘输入仍受阻，因此启动器诊断以非零状态退出，本阶段未被接受；默认 direct-invoker 路径不变，组合可用性回归继续通过。
+
 [启动链输入与 GP 寄存器工作](boot-chain.zh-CN.md)恢复 CONTROL_STATUS，并在私有准备路径中保留 109 个原版非 rootfs 载荷。可选 GP 缓存监控器及 UART 地址修复已使原版冷加载器推进到缺失的 ROM 函数表；完整 ROM/BB5 执行与安全启动仍受阻。
 
 

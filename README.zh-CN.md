@@ -26,6 +26,8 @@ Harmattan QEMU 将 Nokia 的实验性 N00 板级支持移植到 QEMU 9.1.3，并
 
 中文截图来自 2026-12-20 可选[简体中文与搜狗拼音](docs/chinese.zh-CN.md)诊断；「你好」是经原版 Maliit 键盘输入的测试文字，默认会话仍为英国英语。
 
+[原版 PR1.3 启动服务阶段](docs/launcher.zh-CN.md)是可选草稿实验。其 QEMU 专用凭证适配器运行原版 invoker/applauncherd/M Booster 链；启动身份、Calculator 冷启动与 `2 + 3 = 5` 通过严格校验，但 Calculator 同实例恢复与 Notes 键盘输入仍受阻。默认不启用，也不改变 direct-invoker 路径。
+
 ## 仓库内容
 
 - OMAP3/N00 板级、内存、存储、显示、电源和触摸设备补丁。
@@ -34,6 +36,7 @@ Harmattan QEMU 将 Nokia 的实验性 N00 板级支持移植到 QEMU 9.1.3，并
 - 显式 Linux OSMesa 渲染与 Godot 原生前端，用于一次性离线会话。
 - 面向原版合成器、方向、键盘及显示交接的客体兼容辅助代码。
 - 可选的[简体中文会话](docs/chinese.zh-CN.md)，使用原版 MHei 字体、PR1.3 翻译及搜狗拼音布局。
+- 草稿阶段的[原版 PR1.3 启动链](docs/launcher.zh-CN.md)（invoker、applauncherd、M Booster），带 QEMU 专用凭证适配器与 booster 身份校验——部分验证，受阻项已记录。
 - 主机测试及有明确失败检查的客体诊断。
 
 研究基线已验证原版 Home 滚动、Calculator 运算及边缘返回、Maliit 键盘在 Notes 中输入、状态栏时间更新和部分应用切换采样。请先阅读[状态与证据边界](docs/status.zh-CN.md)，这些结果不代表所有应用均兼容。

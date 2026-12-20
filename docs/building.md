@@ -147,6 +147,11 @@ sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic
 sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic
 ```
 
+The [original PR1.3 launcher](launcher.md) is an opt-in **draft** experiment and is
+off by default. The launcher modes require the original System UI and Maliit
+keyboard, portrait `--device-orientation display`, no splash and a disposable
+snapshot; they currently stop at the documented blockers.
+
 Fresh Cocoa interaction builds support [two-finger horizontal and vertical scrolling](trackpad.md), with gesture recognition and inertia retained in the guest.
 
 For a Finder shortcut, generate an ignored `artifacts/local/Run N9.command` with your verified build and tools. This example explicitly enables networking, CoreAudio output (install PulseAudio first), and the selected Python's CA trust store for HTTPS:
@@ -183,6 +188,7 @@ Useful overrides:
 | `HARMATTAN_UI_CALL_LOCKSCREEN` | `off` (default) / `on`; requires call simulation and lockscreen, see [locked incoming calls](call-simulation.md#locked-incoming-calls) |
 | `HARMATTAN_UI_KEYBOARD` | `on` / `off` |
 | `HARMATTAN_UI_CHINESE` | `off` (default) / `on`; [Simplified Chinese locale, MHei font and Sogou Pinyin](chinese.md), requires the original keyboard |
+| `HARMATTAN_UI_LAUNCHER` | `direct` (default) / `original`; [draft original PR1.3 invoker/applauncherd/booster chain](launcher.md), limited to Calculator/Notes diagnostics, currently blocked on same-instance resume and Notes keyboard input |
 | `HARMATTAN_UI_TRACKPAD` | `on` (default) / `off`; [Cocoa two-finger touch scrolling](trackpad.md) |
 | `HARMATTAN_UI_BOOT_ANIMATION` | `on` (interactive default) / `off` (show startup directly); requires a fresh Cocoa interaction build |
 | `HARMATTAN_UI_HANDOFF` | `on` / `off` |

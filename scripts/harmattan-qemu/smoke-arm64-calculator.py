@@ -8,6 +8,9 @@ import time
 CLOCK_SPEC = importlib.util.spec_from_file_location('guest_clock', Path(__file__).with_name('arm64-clock.py'))
 guest_clock = importlib.util.module_from_spec(CLOCK_SPEC)
 CLOCK_SPEC.loader.exec_module(guest_clock)
+LAUNCHER_SPEC = importlib.util.spec_from_file_location('launcher', Path(__file__).with_name('arm64-launcher.py'))
+launcher = importlib.util.module_from_spec(LAUNCHER_SPEC)
+LAUNCHER_SPEC.loader.exec_module(launcher)
 
 CALC_MD5 = 'b59070fbc46bf164750a2d3f4960d068'
 # Full native-coordinate RGB frames, visually checked against the actual
@@ -93,10 +96,18 @@ def observations(data):
     return result
 
 
-def validate_serial(data, home):
+def validate_serial(data, home, *, launcher_mode='direct', launcher_pid=None):
     blocks = observations(data)
     app_pid = app_window = None
+    launcher_stages = {}
+    home_pid = home['pids']['meegotouchhome']
     for stage, block in blocks.items():
+        raw_block = block
+        if launcher_mode == 'original':
+            launcher_blocks = launcher.state_blocks(raw_block)
+            if len(launcher_blocks) != 1:
+                raise ValueError('missing launcher identity in Calculator observation')
+            block = launcher.strip_state(raw_block)
         def unique(pattern):
             records = re.findall(pattern, block, re.M)
             if len(records) != 1:
@@ -106,7 +117,16 @@ def validate_serial(data, home):
         original = unique(rb'^([0-9a-f]{32})  /usr/bin/calc$')
         if original.decode() != CALC_MD5:
             raise ValueError('not the original PR1.3 Calculator executable')
-        if block.split(b'\n').count(b'# HARMATTAN_QEMU_DIRECT_INVOKER') != 1:
+        if launcher_mode == 'original':
+            if unique(rb'^([0-9a-f]{32})  /usr/bin/invoker$').decode() != launcher.INVOKER_MD5:
+                raise ValueError('original PR1.3 invoker was not installed')
+            if block.split(b'\n').count(b'# HARMATTAN_QEMU_DIRECT_INVOKER') != 0:
+                raise ValueError('direct-invoker boundary was unexpectedly present')
+            before = stage == 'before'
+            if before:
+                launcher_stages[stage] = launcher.validate_state(
+                    launcher_blocks[0], initial=True, daemon_pid=launcher_pid)
+        elif block.split(b'\n').count(b'# HARMATTAN_QEMU_DIRECT_INVOKER') != 1:
             raise ValueError('QEMU-only direct launcher boundary not recorded')
         manager = unique(rb'^N00_X11_WM check=([0-9a-f]{8}) self=([0-9a-f]{8})$')
         owner = unique(rb'^N00_X11_COMPOSITOR owner=([0-9a-f]{8})$')
@@ -129,11 +149,18 @@ def validate_serial(data, home):
             continue
         pid = unique(rb'^N00_CALCULATOR_PROCESS (\d+)$')
         identity = unique(rb'^Name:\s*calc\nState:\s*([RS])[^\n]*\nTgid:\s*(\d+)\nPid:\s*(\d+)'
-                          rb'\nPPid:[^\n]*\nTracerPid:\s*0\nUid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\n')
-        if identity[1:3] != (pid, pid) or identity[3:] != (b'29999',) * 4:
+                          rb'\nPPid:\s*(\d+)\nTracerPid:\s*0\nUid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\n')
+        if identity[1:3] != (pid, pid) or identity[4:] != (b'29999',) * 4:
             raise ValueError('Calculator is stopped, traced or running as the wrong user')
-        if unique(rb'^([0-9a-f]{32})  /proc/' + pid + rb'/exe$').decode() != CALC_MD5:
+        expected_exe_md5 = launcher.APPLAUNCHERD_MD5 if launcher_mode == 'original' else CALC_MD5
+        if unique(rb'^([0-9a-f]{32})  /proc/' + pid + rb'/exe$').decode() != expected_exe_md5:
             raise ValueError('running Calculator executable identity mismatch')
+        if launcher_mode == 'original':
+            ppid = int(identity[3])
+            if ppid != launcher_pid:
+                raise ValueError('boosted Calculator is not owned by original applauncherd')
+            launcher_stages[stage] = launcher.validate_app_block(
+                raw_block, 'calc', app_pid=int(pid), home_pid=home_pid, daemon_pid=launcher_pid)
         window = unique(rb'^N00_X11_WINDOW id=([0-9a-f]{8}) map=2 geometry=864x480\+0\+0 pid=' +
                         pid + rb' class=' + b'calc\0Calc\0'.hex().encode() + rb'$')
         if window not in clients:
@@ -145,8 +172,12 @@ def validate_serial(data, home):
         expected_active = home['home_window'].encode() if stage in ('returned', 'final') else window
         if active != expected_active or clients[-1] != active:
             raise ValueError('wrong foreground window after Calculator input')
-    return {'pid': int(app_pid), 'window': app_window.decode(), 'runtime_md5': CALC_MD5,
-            'same_instance_resumed': True, 'home_returns': 2, 'observations': list(STAGES)}
+    result = {'pid': int(app_pid), 'window': app_window.decode(), 'runtime_md5': CALC_MD5,
+            'same_instance_resumed': True, 'home_returns': 2, 'observations': list(STAGES),
+            'launcher_mode': launcher_mode}
+    if launcher_mode == 'original':
+        result['launcher_stages'] = launcher_stages
+    return result
 
 
 def validate_frames(initial, frames, allow_statusbar_change=False, expect_statusbar_change=False):

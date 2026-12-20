@@ -64,6 +64,8 @@
 
 可选的[简体中文会话](chinese.zh-CN.md)通过限定范围的客体设置和宿主验证器恢复 PR1.3 语言、MHei 字体、搜狗引擎映射及英语/拼音双键盘选择；不改动 QEMU 或 DGLES 源码。
 
+草稿阶段的可选[原版 PR1.3 启动服务阶段](launcher.zh-CN.md)加入 QEMU 专用凭证适配器，为原版 invoker、applauncherd 与 M Booster 提供独立的启动/身份路径，仅限 Calculator 与 Notes。宿主验证器锁定组件摘要并要求 booster 模块映射及 X11/窗口归属；默认 direct-invoker 路径不变。本阶段尚不完整，仍有两个已记录的行为受阻。
+
 [开机画面](boot-animation.zh-CN.md)使用独立 Cocoa 覆盖层，从私有磁盘克隆读取原版视频，保留真实客体像素、QMP 截图与启动验证。它不启用应用 splash 合成，也不表示完整恢复了量产机启动和服务图。
 
 ## 公开源码版本的整理改动

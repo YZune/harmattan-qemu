@@ -22,7 +22,7 @@ SPEC.loader.exec_module(prebuilt)
 EXTENSIONS = set('array binascii fcntl grp math select resource unicodedata zlib '
                  '_bisect _blake2 _bz2 _datetime _heapq _json _md5 _opcode _pickle '
                  '_posixsubprocess _random _sha1 _sha2 _sha3 _socket _struct _ctypes'.split())
-RELEASE_HELPERS = ('matrices', 'handoff', 'orientation', 'keyboard', 'app-viewport', 'browser')
+RELEASE_HELPERS = ('matrices', 'handoff', 'orientation', 'keyboard', 'app-viewport', 'browser', 'launcher')
 LICENSE_NAMES = re.compile(r'^(COPYING|LICENSE|LICENCE|NOTICE|COPYRIGHT|BSD|GPL|LGPL|MIT)([._-].*)?$', re.I)
 
 
@@ -163,7 +163,8 @@ def helpers(destination, work):
             script = {'orientation': 'build-orientation-guest.sh',
                       'keyboard': 'build-keyboard-probe.sh',
                       'app-viewport': 'build-app-viewport-guest.sh',
-                      'browser': 'build-browser-guest.sh'}[name]
+                      'browser': 'build-browser-guest.sh',
+                      'launcher': 'build-launcher-compat.sh'}[name]
             command = ['sh', str(SCRIPTS / script)]
         subprocess.run(command, env=env, check=True, stdout=subprocess.DEVNULL)
         target = destination / relative

@@ -9,6 +9,9 @@ import subprocess
 import time
 
 SCRIPTS = Path(__file__).resolve().parent
+LAUNCHER_SPEC = importlib.util.spec_from_file_location('launcher', SCRIPTS/'arm64-launcher.py')
+launcher = importlib.util.module_from_spec(LAUNCHER_SPEC)
+LAUNCHER_SPEC.loader.exec_module(launcher)
 MOTION_SPEC = importlib.util.spec_from_file_location('keyboard_motion', SCRIPTS/'probe-arm64-keyboard-transitions.py')
 motion = importlib.util.module_from_spec(MOTION_SPEC)
 MOTION_SPEC.loader.exec_module(motion)
@@ -90,25 +93,41 @@ def portrait_crop(ppm, box):
                     for y in range(top, bottom) for x in range(left, right))
 
 
-def validate_notes(data, home, frames):
+def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=None):
     data = data.replace(b'\r', b'')
     blocks = re.findall(rb'^N00_KEYBOARD_BEGIN_(\w+)\n(.*?)\nN00_KEYBOARD_DONE_\1$', data, re.M | re.S)
     if tuple(stage.decode() for stage, _ in blocks) != STAGES:
         raise ValueError('missing or reordered Notes observations')
     notes_pid = None
+    launcher_stages = {}
     for stage, block in blocks:
+        raw_block = block
+        if launcher_mode == 'original':
+            launcher_blocks = launcher.state_blocks(raw_block)
+            if len(launcher_blocks) != 1:
+                raise ValueError('missing launcher identity in Notes observation')
+            block = launcher.strip_state(raw_block)
         if unique(rb'^N00_KEYBOARD_EXIT_' + stage + rb'_(\d+)$', block) != b'0':
             raise ValueError('Notes inspector failed')
         pid = unique(rb'^N00_NOTES_PID ([1-9]\d*)$', block)
         # A disk-wait sample is legitimate while Notes loads its real calendar
         # store. Progress is proved by the later text/save/foreground checks;
         # stopped, traced, zombie or replaced processes are still rejected.
-        process = unique(rb'^Name:\s*notes\nState:\s*([RSD])[^\n]*\nTgid:\s*(\d+)\nPid:\s*(\d+)\nPPid:[^\n]*\nTracerPid:\s*0\nUid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\n', block)
-        if process[1:3] != (pid,pid) or process[3:] != (b'29999',)*4:
+        process = unique(rb'^Name:\s*notes\nState:\s*([RSD])[^\n]*\nTgid:\s*(\d+)\nPid:\s*(\d+)\nPPid:\s*(\d+)\nTracerPid:\s*0\nUid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\n', block)
+        if process[1:3] != (pid,pid) or process[4:] != (b'29999',)*4:
             raise ValueError('Notes process identity mismatch')
-        for path in (b'/usr/bin/notes', b'/proc/'+pid+b'/exe'):
-            if unique(rb'^([a-f0-9]{32})  '+re.escape(path)+rb'$', block).decode() != NOTES_MD5:
-                raise ValueError('Notes executable was replaced')
+        if unique(rb'^([a-f0-9]{32})  /usr/bin/notes$', block).decode() != NOTES_MD5:
+            raise ValueError('original Notes binary was replaced')
+        expected_exe_md5 = launcher.APPLAUNCHERD_MD5 if launcher_mode == 'original' else NOTES_MD5
+        if unique(rb'^([a-f0-9]{32})  /proc/'+pid+b'/exe$', block).decode() != expected_exe_md5:
+            raise ValueError('Notes executable was replaced')
+        if launcher_mode == 'original':
+            ppid = int(process[3])
+            if ppid != launcher_pid:
+                raise ValueError('boosted Notes is not owned by original applauncherd')
+            launcher_stages[stage.decode()] = launcher.validate_app_block(
+                raw_block, 'notes', app_pid=int(pid), home_pid=home['pids']['meegotouchhome'],
+                daemon_pid=launcher_pid)
         if notes_pid is not None and pid != notes_pid:
             raise ValueError('Notes did not retain the same instance')
         notes_pid = pid
@@ -143,8 +162,12 @@ def validate_notes(data, home, frames):
         raise ValueError('original uppercase, lowercase, symbol or reopened keyboard pixels changed')
     if different(crops['editor'], crops['empty']) < 50000 or different(crops['symbols'], crops['saved']) < 50000:
         raise ValueError('keyboard show, symbol switch or hide had no material effect')
-    return {'notes_pid':int(notes_pid), 'saved_text':'Qemu', 'database_read_only':True,
-            'same_instance':True, 'key_magnifier_residue_pixels':0, 'layout_rgb_sha256':layout_hashes, 'stages':list(STAGES)}
+    result = {'notes_pid':int(notes_pid), 'saved_text':'Qemu', 'database_read_only':True,
+            'same_instance':True, 'key_magnifier_residue_pixels':0, 'layout_rgb_sha256':layout_hashes,
+            'stages':list(STAGES), 'launcher_mode': launcher_mode}
+    if launcher_mode == 'original':
+        result['launcher_stages'] = launcher_stages
+    return result
 
 
 def run_probe(qmp, serial, wait_line, capture, display, rotation, out, drain, framebuffer):

@@ -333,23 +333,41 @@ def describe_frames(frames):
             for stage, frame in frames.items()}
 
 
-def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=True):
+def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=True,
+                   launcher_mode='direct', launcher_pid=None):
     """Validate the real Notes/Pinyin stages, saved text and QEMU pixels."""
     data = data.replace(b'\r', b'')
     blocks = re.findall(rb'^N00_KEYBOARD_BEGIN_(\w+)\n(.*?)\nN00_KEYBOARD_DONE_\1$', data, re.M | re.S)
     if tuple(stage.decode() for stage, _ in blocks) != STAGES:
         raise ValueError('missing or reordered Chinese keyboard observations')
     notes_pid = None
+    launcher_stages = {}
     for stage, block in blocks:
+        raw_block = block
+        if launcher_mode == 'original':
+            launcher_blocks = keyboard.launcher.state_blocks(raw_block)
+            if len(launcher_blocks) != 1:
+                raise ValueError('missing launcher identity in Chinese Notes observation')
+            block = keyboard.launcher.strip_state(raw_block)
         if _unique(rb'^N00_KEYBOARD_EXIT_' + stage + rb'_(\d+)$', block) != b'0':
             raise ValueError('Chinese Notes inspector failed: ' + stage.decode())
         pid = _unique(rb'^N00_NOTES_PID ([1-9]\d*)$', block)
-        process = _unique(rb'^Name:\s*notes\nState:\s*([RSD])[^\n]*\nTgid:\s*(\d+)\nPid:\s*(\d+)\nPPid:[^\n]*\nTracerPid:\s*0\nUid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\n', block)
-        if process[1:3] != (pid, pid) or process[3:] != (b'29999',) * 4:
+        process = _unique(rb'^Name:\s*notes\nState:\s*([RSD])[^\n]*\nTgid:\s*(\d+)\nPid:\s*(\d+)\nPPid:\s*(\d+)\nTracerPid:\s*0\nUid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\n', block)
+        if process[1:3] != (pid, pid) or process[4:] != (b'29999',) * 4:
             raise ValueError('Notes identity or UID changed in Chinese run')
-        for path in (b'/usr/bin/notes', b'/proc/' + pid + b'/exe'):
-            if _unique(rb'^([a-f0-9]{32})  ' + re.escape(path) + rb'$', block).decode() != keyboard.NOTES_MD5:
-                raise ValueError('Notes executable was replaced')
+        if _unique(rb'^([a-f0-9]{32})  /usr/bin/notes$', block).decode() != keyboard.NOTES_MD5:
+            raise ValueError('original Notes binary was replaced')
+        expected_exe_md5 = (keyboard.launcher.APPLAUNCHERD_MD5 if launcher_mode == 'original'
+                            else keyboard.NOTES_MD5)
+        if _unique(rb'^([a-f0-9]{32})  /proc/' + pid + rb'/exe$', block).decode() != expected_exe_md5:
+            raise ValueError('Notes executable was replaced')
+        if launcher_mode == 'original':
+            ppid = int(process[3])
+            if ppid != launcher_pid:
+                raise ValueError('boosted Notes is not owned by original applauncherd')
+            launcher_stages[stage.decode()] = keyboard.launcher.validate_app_block(
+                raw_block, 'notes', app_pid=int(pid), home_pid=home['pids']['meegotouchhome'],
+                daemon_pid=launcher_pid)
         if notes_pid is not None and pid != notes_pid:
             raise ValueError('Notes did not keep one instance in Chinese run')
         notes_pid = pid
@@ -381,10 +399,13 @@ def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=
         raise ValueError('typing pinyin produced no candidate strip')
     if region_sha(frames['committed'], 'candidate_strip') == region_sha(frames['candidates'], 'candidate_strip'):
         raise ValueError('selecting a candidate did not clear the Pinyin list')
-    return {'notes_pid': int(notes_pid), 'saved_text': PINYIN_TEXT,
+    result = {'notes_pid': int(notes_pid), 'saved_text': PINYIN_TEXT,
             'database_read_only': True, 'same_instance': True,
             'stages': list(STAGES), 'pixel_pins': len(EXPECTED),
-            'frames': described}
+            'frames': described, 'launcher_mode': launcher_mode}
+    if launcher_mode == 'original':
+        result['launcher_stages'] = launcher_stages
+    return result
 
 
 def run_probe(qmp, serial, wait_line, capture, display, rotation, out, drain):

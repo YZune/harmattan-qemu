@@ -64,6 +64,8 @@ Original Xorg, Qt, Home, and compositor remain in the guest. Small helpers adapt
 
 The opt-in [Simplified Chinese session](chinese.md) restores the PR1.3 locale, MHei font, Sogou engine mapping and dual English/Pinyin keyboard selection through scoped guest setup and host validators; it does not change QEMU or DGLES source.
 
+A draft opt-in [original PR1.3 launcher stage](launcher.md) adds a QEMU-only credential adapter and a separate activation/identity path for the stock invoker, applauncherd and M Booster, limited to Calculator and Notes. Its host validators pin component digests and require booster module mappings plus X11/window ownership; the default direct-invoker path is unchanged. The stage is partial and currently blocked on two documented behaviors.
+
 The [boot presentation](boot-animation.md) is a separate Cocoa overlay. It reads the original movie from the private disk clone and leaves guest pixels, QMP captures and startup validators intact. It does not enable application splash composition or restore the complete retail boot/service graph.
 
 ## Changes made for the public source distribution

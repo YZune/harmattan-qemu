@@ -1,0 +1,188 @@
+{
+ "date": "2026-12-20",
+ "status": "DRAFT_PARTIAL — not accepted; two acceptance blockers remain",
+ "base_commit": "2416d43319933428680c7528d65de538b1190f39",
+ "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, Calculator cold open/sum/return, draft Notes launch. Same-instance resume and Notes keyboard input are blocked; shared theme, splash, Chinese typing, E-booster apps and paired performance are not covered.",
+ "host": {
+  "os": "macOS 27.2.1",
+  "architecture": "arm64",
+  "cpu": "Apple M5 Max",
+  "python": "3.12.16",
+  "compiler": "Apple clang 21.0.0 (clang-2100.4.1.1)"
+ },
+ "source_sha256": {
+  "scripts/harmattan-qemu/arm64-launcher.py": "cb4ff584428f0dcf57086c58bb60da9d37a1e3394e3da3c98f6e242f378ecb21",
+  "scripts/harmattan-qemu/launcher-guest.sh": "1519123cf11b631b4457374486144b1491a379f1938e0ff72fc2f544175101a3",
+  "scripts/harmattan-qemu/launcher-compat-guest.c": "1a72c5caba20161b75bf20501e1e512475f5e3268d0a9f625d4af403415712a4",
+  "scripts/harmattan-qemu/build-launcher-compat.sh": "415825071a23d4f5c2076b5dddc2804dbbb5b59312a0bb99eb4641552208314c",
+  "scripts/harmattan-qemu/diagnose-shell-guest.sh": "8152b568ab23f20b1d8bef3c82cbf9c906aad281f84ec60a4c6ae0b4f939df46",
+  "scripts/harmattan-qemu/diagnose-arm64-shell.py": "a4ea06c61f73d929ed52615db3bc6cea317973d56545ada55cc4afda18568d1d",
+  "scripts/harmattan-qemu/smoke-arm64-calculator.py": "4c1b0172c7c364a5507f8cfffd96f03ea61e926ca5fd4d941848978435a666f9",
+  "scripts/harmattan-qemu/arm64-keyboard.py": "d457af078c1244c62c28d54a409af26755ef0cb83466c3d189f8298f5d4dd543",
+  "scripts/harmattan-qemu/arm64-chinese.py": "d08765acda4b23244c447552bdf3d13f09565ac81e93b00ab13ed99f7727079d",
+  "scripts/harmattan-qemu/run-arm64-ui.sh": "5271ca071a58fc08383fdf4599c0b0fc2ed2384ac8fb2c69c7ecf43817d2cac3",
+  "scripts/harmattan-qemu/tests/test_arm64_launcher.py": "a588931e8a887e4e85dd036ed6474fac34f0bbe67d6867a8feaefdd6814e47df",
+  "scripts/harmattan-qemu/prebuilt-helpers.py": "dac1e6d30e7ea636f566b0150e3683201ed72d182b292f8b2760ab9fcf864560"
+ },
+ "adapter": {
+  "path": "scripts/harmattan-qemu/launcher-compat-guest.c",
+  "guest_path": "/tmp/n00-ui-helpers/n00-launcher-compat.so",
+  "sha256": "87c8848f48a699c3f40c33f0fe4b9e5d35099fd1cb149adc82556646847a6f83",
+  "scope": "LD_PRELOAD into applauncherd only; same-UID /usr/bin/invoker peer verification; allows /usr/bin/calc and /usr/bin/notes only; logs invoker/app grants; not an Aegis replacement"
+ },
+ "adaptations": [
+  "Four snapshot-local Exec lines gain -local-theme -graphicssystem raster (calc.desktop, com.nokia.calc.service, notes.desktop, com.nokia.notes.service).",
+  "notes service Exec also gains -showWindow because D-Bus openNote activation through the chain did not bring up the Notes window.",
+  "applauncherd environment receives DBUS_STARTER_BUS_TYPE=session and DBUS_STARTER_ADDRESS=unix:path=/tmp/n00-shell-session-bus.",
+  "/var/run/single-instance-locks (0700) and /var/run/applauncherd.lock (0600) are created for uid 29999.",
+  "Throwaway snapshot only; invoker is restored from /usr/local/libexec/harmattan-qemu/invoker.applauncherd inside the snapshot."
+ ],
+ "qemu": {
+  "version": "9.1.3",
+  "sha256": "e91b31dd54a717388148e796503ff6d0327ae1ba5a9f67bd978d7502166fac17",
+  "build": "Existing Cocoa-interaction build; no QEMU/DGLES source change"
+ },
+ "guest": {
+  "rootfs": "prepared pr1.3-rootfs-qemu-rescue.ext4 (same original PR1.3 filesystem used by the Chinese and usability records)",
+  "storage": "Independent disposable snapshot; no user profile",
+  "rotation": 270,
+  "surface_size": [
+   480,
+   864
+  ],
+  "network": "off",
+  "audio": "off",
+  "system_ui": "on",
+  "keyboard": "on",
+  "splash": "off",
+  "compositor_animations": "on"
+ },
+ "checks": {
+  "host_tests": {
+   "status": "PASS",
+   "command": "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
+   "environment": "Python 3.12.16 with Pillow; PATH excludes the ARM cross compiler",
+   "tests_run": 634,
+   "skipped": 6,
+   "failures": 0,
+   "errors": 0,
+   "new_launcher_validator_tests": 46,
+   "scope": "46 new launcher tests cover pinned components/desktop expectations, state parsing, daemon/booster/Qt-prewarm/app identity, PPid/UID/PID negatives, invoker and adapter-audit negatives, and original-mode Calculator/Notes validation negatives. Six skips are Linux/Godot platform-gated tests."
+  },
+  "direct_usability_regression": {
+   "status": "PASS",
+   "command": "sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-headless-diagnostic",
+   "run": "run.8pLBxg/ui",
+   "total_wall_seconds": 150.444,
+   "result": "PASS: original keyboard, Notes, Calculator transitions and GPU",
+   "scope": "Default direct-invoker path with keyboard, Notes save/reopen and Calculator transitions; confirms the default path was not changed by the opt-in launcher work."
+  },
+  "original_launcher_startup": {
+   "status": "PASS",
+   "run": "run.2EE7xj/ui",
+   "daemon_pid": 477,
+   "initial_boosters": {
+    "e": 479,
+    "m": 480,
+    "d": 481,
+    "q": 482
+   },
+   "after_launch": {
+    "invoker": 1077,
+    "m_booster_replacement": 1078,
+    "app_calc": 480
+   },
+   "components_pinned": 11,
+   "sockets": [
+    "/tmp/boostd",
+    "/tmp/booste",
+    "/tmp/boostm",
+    "/tmp/boostq"
+   ],
+   "scope": "Pinned component digests, daemon/booster PPid, M-booster QtCore/QtGui prewarm, no app and no adapter event before the tap; adapter invoker credential request and app grant for calc pid 480."
+  },
+  "calculator_cold_open": {
+   "status": "PASS",
+   "run": "run.2EE7xj/ui",
+   "app_pid": 480,
+   "app_exe": "/usr/bin/applauncherd.bin",
+   "app_exe_md5": "31de2c9687cac555611d4d22092f4bce",
+   "app_module": "/usr/bin/calc",
+   "app_module_rx": [
+    "r-xp"
+   ],
+   "ppid": 477,
+   "window_id": "00e00002",
+   "home_window_id": "01200002",
+   "opened_rgb_sha256": "7cf630898970109a10df0f44f4764708ee284b8a320807620da2a2fc46833425",
+   "sum_rgb_sha256": "430d0a56a69aa4c609e88749d5ade393a8b43428448efa7ac830634f4c0d14a8",
+   "scope": "Home icon tap reaches invoker (adapter grant) -> applauncherd -> M booster; original ZERO_RGB opened frame and FIVE_RGB 2+3=5 frame; edge swipe returns to the original Home frame; same PID and window."
+  },
+  "calculator_same_instance_resume": {
+   "status": "BLOCKED",
+   "run": "run.2EE7xj/ui",
+   "observed": {
+    "returned_active_window": "01200002",
+    "reopened_active_window": "01200002",
+    "app_pid_still": 480,
+    "window_still": "00e00002",
+    "new_adapter_events_after_return": 0
+   },
+   "error": "wrong foreground window after Calculator input (smoke-arm64-calculator.py:174)",
+   "additional_attempts": [
+    "run.ks2bgP: second Home icon tap 2.5 s after the first (same result, active Home)",
+    "run.wNknjo: explicit dbus-send com.nokia.MApplicationIf.launch on /org/maemo/m to com.nokia.calc (no reply, no raise; active Home)"
+   ],
+   "scope": "The window and app PID are alive and the D-Bus name is still owned; tapping the Calculator icon or issuing the launch method does not bring the window to the foreground. Strict foreground/same-window validation is not relaxed."
+  },
+  "notes_via_original_chain": {
+   "status": "PARTIAL",
+   "run": "run.0mdvo8/ui",
+   "app_pid": 482,
+   "app_exe": "/usr/bin/applauncherd.bin",
+   "ppid": 479,
+   "daemon_pid": 479,
+   "app_module": "/usr/bin/notes",
+   "app_module_rx": [
+    "r-xp"
+   ],
+   "observed": "Original Notes 'Add your first note' screen and the new-note editor open through the chain; launcher identity validation passes for all recorded keyboard stages. Requires the snapshot -showWindow Exec adaptation; without it the Notes window does not open.",
+   "error": "real Notes database does not contain the expected keyboard text"
+  },
+  "notes_keyboard_input": {
+   "status": "BLOCKED",
+   "run": "run.0mdvo8/ui",
+   "observed": "After tapping the new-note editor the Maliit keyboard window 00a00002 stays unmapped (map=0) in the original mode; the same diagnostic on the default direct path maps it (00c00002, map=2). No key reaches Notes: English typing/save and Chinese Pinyin entry cannot be validated.",
+   "direct_reference_run": "run.8pLBxg/ui (PASS, keyboard editor mapped)"
+  },
+  "chinese_notes_launcher": {
+   "status": "NOT RUN",
+   "scope": "Blocked by notes_keyboard_input; --launcher-chinese-headless-diagnostic has not been accepted."
+  },
+  "paired_performance": {
+   "status": "NOT RUN",
+   "scope": "No READY / cold-start / warm-resume paired timings were collected for this stage; Qt prewarm cost during startup is not measured."
+  }
+ },
+ "blockers": [
+  "Calculator same-instance resume: Home icon re-tap leaves Home active; the boosted app neither replies to com.nokia.MApplicationIf.launch nor raises its window.",
+  "Notes keyboard: Maliit keyboard window is not mapped in original mode, so English typing/save and Chinese Pinyin cannot be validated."
+ ],
+ "commands": [
+  "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
+  "sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-headless-diagnostic",
+  "sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-headless-diagnostic",
+  "PATH=... python -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py'",
+  "sh scripts/harmattan-qemu/build-launcher-compat.sh",
+  "python3 scripts/check-public-tree.py"
+ ],
+ "not_tested": [
+  "Same-instance resume for Calculator and Notes (blocked); no acceptance claim for single-instance behaviour.",
+  "English Notes typing via Maliit and Chinese Pinyin (blocked).",
+  "Shared theme (PR 2.2) and splash/animation handoff (PR 2.3).",
+  "E-booster applications, --type=e, Clock/Calendar/Settings or any app other than Calculator and Notes.",
+  "Paired performance samples for READY, cold start and warm resume.",
+  "Physical display or input behaviour, framerate, persistent profiles, clean QEMU/DGLES builds, Linux/Godot paths.",
+  "Long-session or repeated launch stability."
+ ]
+}

@@ -26,6 +26,8 @@ Captured on Apple Silicon from the published port's clean build on 2026-09-05. T
 
 The Chinese captures are from the opt-in [Simplified Chinese and Sogou Pinyin](docs/chinese.md) diagnostic on 2026-12-20. `你好` is test input entered through the original Maliit keyboard; the default session remains UK English.
 
+The [original PR1.3 launcher stage](docs/launcher.md) is an opt-in draft experiment. Its QEMU-only credential adapter runs the stock invoker/applauncherd/M Booster chain; startup identity, Calculator cold open and `2 + 3 = 5` pass strict checks, while Calculator same-instance resume and Notes keyboard input remain blocked. It is off by default and does not change the direct-invoker path.
+
 ## What is here
 
 - OMAP3/N00 board, memory, storage, display, power, and touch-device patches.
@@ -34,6 +36,7 @@ The Chinese captures are from the opt-in [Simplified Chinese and Sogou Pinyin](d
 - Opt-in Linux OSMesa rendering and a Godot native frontend for disposable offline sessions.
 - Guest compatibility helpers for original compositor, orientation, keyboard, and display handoff.
 - Opt-in [Simplified Chinese session](docs/chinese.md) with the original MHei font, PR1.3 catalogs and Sogou Pinyin layout.
+- Draft opt-in [original PR1.3 launcher chain](docs/launcher.md) (invoker, applauncherd, M Booster) with a QEMU-only credential adapter and booster identity validators — partially validated, with documented blockers.
 - Host tests and bounded guest diagnostics with explicit failure checks.
 
 The research baseline demonstrated original Home scrolling, Calculator arithmetic and edge return, Notes text entry through Maliit, statusbar clock updates, and sampled application transitions. See the [status and evidence boundaries](docs/status.md) before interpreting this as compatibility with every application.
