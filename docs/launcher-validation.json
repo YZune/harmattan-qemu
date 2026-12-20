@@ -192,14 +192,30 @@
      "/tmp/hq-exp50b",
      "/tmp/hq-exp50c",
      "/tmp/hq-exp51",
-     "/tmp/hq-exp52"
+     "/tmp/hq-exp52",
+     "/tmp/hq-exp53",
+     "/tmp/hq-exp54",
+     "/tmp/hq-exp56",
+     "/tmp/hq-exp57",
+     "/tmp/hq-exp58",
+     "/tmp/hq-exp59",
+     "/tmp/hq-exp60",
+     "/tmp/hq-exp61",
+     "/tmp/hq-exp62",
+     "run.NKwrdA",
+     "run.ixdtfa",
+     "run.TehkAS",
+     "run.58joVQ",
+     "run.Dj5FIw",
+     "run.l9xHnc",
+     "run.2nyxwl"
     ],
     "negative_experiments": [
      "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
      "Removing QT_IM_MODULE=MInputContext from the applauncherd environment did not fix the Calculator reopen (run.ty5BK8). Reverted.",
      "Removing QT_GRAPHICSSYSTEM=raster and M_FORCE_LOCAL_THEME=1 from the applauncherd (daemon/booster/app) environment: the keyboard window still stays map=0 and the keyboard-editor/typed frames are identical (no keyboard). The typing loop only 'observed' text-region changes from cursor/tap effects and got through all stages, then validation exposed a transient fork-name race (a newly forked M booster still had Name applauncherd.bi, producing two daemon roles -> 'expected exactly one original applauncherd process'); run.ThmzKi, reverted."
     ],
-    "outbound_libdbus_probe": "Probe-only LD_PRELOAD interposer on dbus_connection_send* in the app: /tmp/n00-dbus-probe.log had 44 method calls after the app load (contextkit subscriptions, RequestName com.nokia.notes, get_wall_clock_info, ...) and the same 44 after the editor tap - no new outbound call. The boosted process does not reach the client-side showInputMethod call.",
+    "outbound_libdbus_probe": "Superseded. An earlier probe-only interposer on dbus_connection_send* ran in a reduced probe harness that skipped the virtual orientation provider (screen rotated; taps at keyboard-probe coordinates missed), so its \"no outbound call after the editor tap\" observation is void and is withdrawn. In the real original-launcher diagnostic (run.Dj5FIw, run.l9xHnc, run.2nyxwl), temporary probe-only libraries loaded through the launcher adapter recorded the client-side show path after the editor tap (see show_path_probe_real_flow); the show entry is reached, but no dbus_connection_send/dbus_message_new_method_call follows it from the Notes process.",
     "booster_prewarm_input_context": {
      "booster_m_maps": "/proc/<booster-m>/maps has 3 libminputcontext.so entries and QT_IM_MODULE is in its environ",
      "booster_m_threads": "3 tasks before launch; 4 after Notes is loaded",
@@ -207,8 +223,9 @@
      "probe": "/tmp/hq-exp44 (run probe.3k_6qg7w)"
     },
     "transient_fork_race": "report_launcher_state now waits (bounded 2 s, 0.1 s steps) while more than one applauncherd.bin process still has Name applauncherd*: applauncherd forks a fresh booster when an app takes over one and that child briefly carries the daemon task name before being renamed booster-*. This keeps the existing exact-one-daemon validation; the race was observed in run.ThmzKi.",
-    "meegotouch_show_path": "Upstream MeeGoTouch source: MTextEdit::focusInEvent -> MTextEditPrivate::requestAutoSip/requestSip: sets WA_InputMethodEnabled on the focused QGraphicsView, calls QInputContext::setFocusWidget(view), then MInputMethodState::requestSoftwareInputPanel(); in this Maliit build that calls Maliit::requestInputMethodPanel() directly. A temporary interposition probe of these exported calls recorded none after the editor tap in original mode (probe.2xxbqx3l, probe.xk272s1g). Caveat: calls bound inside their own library are not interposable, so a direct-mode comparison with the same instrumentation is the next check; not a conclusion.",
-    "probe_interposition_caveat": "Interposing QApplication::notify (probe.hqcxs1w6, probe.erfxxafg) stalled the M booster prewarm (N00_LAUNCHER_START_READY waitticks=40, transient booster PIDs still named applauncherd.bi). Removed; healthy runs show waitticks 1-4. Interposing Maliit::requestInputMethodPanel and MInputMethodState/focusWidget/inputContext calls did not log; the direct-mode control through a wrapper with LD_PRELOAD did not show the keyboard either, so that control is not a clean comparison (the adapter also interposes libcreds in the direct process)."
+    "meegotouch_show_path": "Installed MeeGoTouch 0.25.9 disassembly: MTextEdit::focusInEvent calls MInputMethodState::instance() and MWidget::sceneManager(); if non-null it calls the requestAutoSip helper (checks MTextEdit::isAutoSipEnabled) which runs requestSip: QApplication::inputContext(), QApplication::focusWidget(), __dynamic_cast to QGraphicsView, model()->textInteractionFlags(), setAttribute(WA_InputMethodEnabled), virtual inputContext->setFocusWidget(view), then MInputMethodState::requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> qApp->inputContext()->filterEvent(RequestSoftwareInputPanel). In the real original diagnostic the probe logged exactly this sequence (see show_path_probe_real_flow).",
+    "probe_interposition_caveat": "An earlier reduced probe harness (exp45..exp62) skipped the virtual orientation provider (N00_UI_TOP_EDGE / pose provider), leaving the screen rotated so its keyboard-probe-coordinate taps hit nothing (exp62 before-tap/after-tap screenshots identical); its \"no show path\" logs are void. Also, probe-im3 (which added sceneManager/textInteractionFlags/isAutoSipEnabled/QFocusEvent::reason/QObject::connect interpositions) crashed the Notes app at the tap (run.NKwrdA editor frame = Home; app-notes gone); the probe was narrowed to probe-im2/im4/im5/im6, which did not crash. Interposing QApplication::notify stalled the M booster prewarm and was removed. Temporary repo edits for these probes were restored; tree clean.",
+    "show_path_probe_real_flow": "Temporary probe-only LD_PRELOAD libraries (n00-probe-im2/im4/im5/im6, guest /tmp/n00-im-probe.log, repo restored afterwards) in real --launcher-headless-diagnostic runs. After the editor tap: MInputContext::setFocusWidget(view) -> GlibDBusIMServerProxy::activateContext + updateWidgetInformation -> QApplication::inputContext/focusWidget (same view) -> MInputContext::setFocusWidget(view) -> updateWidgetInformation -> MInputMethodState::requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> MInputContext::filterEvent(type 199 RequestSoftwareInputPanel) -> GlibDBusIMServerProxy::showInputMethod. No dbus_connection_send or dbus_message_new_method_call followed; dlsym real symbols verified non-null (no REALNULL lines). Later the proxy reconnects: connectToDBus -> address Get -> openDBusConnection -> dbus_g_proxy_new_for_peer -> MInputContext::onDBusConnection about 44 s after the tap (timestamps in probe-im5 run.l9xHnc: tap t=1797791404, connectToDBusFailed t=1797791423, connectToDBus t=1797791429, openDBusConnection/onDBusConnection t=1797791448). Hypothesis: the D-Bus-glib private connection created during M-booster prewarm is not usable at tap time."
    }
   },
   "chinese_notes_launcher": {
@@ -240,7 +257,7 @@
  "blockers": [
   "Notes keyboard: the Maliit keyboard window is not mapped in original mode after opening the Notes editor; English typing/save and Chinese Pinyin cannot be validated.",
   "Boosted app incoming D-Bus dispatch is unresponsive (Introspect and MApplication launch time out with NoReply while the direct path replies) even though the boosted Notes process owns com.nokia.notes on the session bus. Calculator resume now avoids that D-Bus launch call via the original single-instance option; whether the same difference affects the Notes keyboard is unresolved.",
-  "Notes keyboard probe evidence (QDBUS_DEBUG=1): the boosted Notes process queries org.maliit.server /org/maliit/server/address successfully at startup and holds a connected socket to the advertised unix:abstract=/tmp/maliit-server/dbus-... private bus; the IME log is unchanged across the editor tap (MIm* keyboard widgets are built at IME startup), the keyboard window stays map=0 and no show-interval motion frame contains a keyboard. The gap is between editor focus and the keyboard window mapping."
+  "Notes keyboard probe evidence: the boosted Notes process queries org.maliit.server /org/maliit/server/address successfully at startup (M booster prewarm). The IME log is unchanged across the editor tap (keyboard widgets built at IME startup), the keyboard window stays map=0 and no show-interval motion frame contains a keyboard. Probe instrumentation inside the real original-launcher flow shows the client-side show path is reached after the tap (MInputContext::setFocusWidget -> activateContext/updateWidgetInformation -> requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> filterEvent(RequestSoftwareInputPanel) -> GlibDBusIMServerProxy::showInputMethod), but no dbus_connection_send / dbus_message_new_method_call follows; the D-Bus-glib proxy reconnects (connectToDBus -> openDBusConnection -> onDBusConnection) about 44 s later. Working interpretation: the private D-Bus-glib connection created during M-booster prewarm is not usable at tap time; why it is lost and how to rebuild it earlier is unresolved."
  ],
  "commands": [
   "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",

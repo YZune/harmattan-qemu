@@ -180,30 +180,41 @@ What the current evidence shows about that blocker:
   the tap the IME log gains no line, the keyboard window (`00a00002`) stays
   `map=0`, and none of the recorded motion frames during the show interval
   contains a keyboard (the same probe on the direct path maps `00c00002`);
-- a temporary probe-only interposer on the app's outbound libdbus send calls
-  recorded 44 method calls at startup (contextkit subscription traffic,
-  `RequestName com.nokia.notes`, `get_wall_clock_info`, the Maliit address
-  `Get`) and **no outbound call at all after the editor tap**. So the boosted
-  process does not reach the client-side `showInputMethod` call; this is not an
-  IME-side map refusal.
+- instrumentation inside the **real** diagnostic flow (temporary probe-only
+  libraries loaded through the launcher adapter for testing, with the repo
+  left clean afterwards) recorded the complete client-side path after the
+  editor tap: `MInputContext::setFocusWidget(view)` → `activateContext` +
+  `updateWidgetInformation` → `QApplication::inputContext`/`focusWidget` (the
+  same view) → `MInputContext::setFocusWidget(view)` →
+  `MInputMethodState::requestSoftwareInputPanel` →
+  `Maliit::requestInputMethodPanel` → `MInputContext::filterEvent` with event
+  type 199 (`RequestSoftwareInputPanel`) → `GlibDBusIMServerProxy::showInputMethod`.
+  So the boosted process does reach the client-side show call; this is not an
+  IME-side map refusal;
+- that show call did not produce a D-Bus message in the same process: no
+  `dbus_connection_send`/`dbus_message_new_method_call` followed the
+  `showInputMethod` entry, although the same process logs them for its other
+  QDBus traffic and the interposed real symbols were verified non-null. Later
+  in the same run the proxy reconnects: `GlibDBusIMServerProxy::connectToDBus`
+  → address `Get` → `openDBusConnection` → `dbus_g_proxy_new_for_peer` →
+  `MInputContext::onDBusConnection`, roughly 44 s after the tap. The working
+  interpretation is that the private D-Bus-glib connection created during
+  M-booster prewarm is not usable by tap time, so the client-side show request
+  never leaves the process.
 
-So the plugin initialisation and the private-bus connection exist; the missing
-step is the client-side show trigger after the editor gains focus (the caret is
-visible in the editor frame), and is not yet resolved.
+So the plugin initialisation and the private-bus connection existed at prewarm,
+the whole MeeGoTouch show path runs after the editor gains focus and the show
+request is made — but the client's connection to the Maliit server is not
+usable at that moment. Why the prewarmed connection is lost and how to
+re-establish it before the user types is unresolved.
 
-The MeeGoTouch source for this release shows the path a text edit is expected to
-take: `MTextEdit::focusInEvent` → `MTextEditPrivate::requestAutoSip`/`requestSip`
-sets `WA_InputMethodEnabled` on the focused `QGraphicsView`, calls
-`QInputContext::setFocusWidget(view)` and then
-`MInputMethodState::requestSoftwareInputPanel()`, which in this Maliit build
-calls `Maliit::requestInputMethodPanel()` directly. A temporary probe
-interposing the exported calls of that path recorded none of them after the
-editor tap in an original-mode run. That is a lead rather than a conclusion:
-a call bound inside its own library is not interposable, so the next step is a
-direct-mode comparison with the same instrumentation. (Interposing
-`QApplication::notify` was tried and had to be removed: it stalled the M
-booster prewarm — the state report then shows the daemon still waiting for
-`booster-m`.)
+A caution about earlier observations: a reduced probe harness that skipped the
+virtual orientation provider (so the screen stayed rotated and taps at the
+keyboard-probe coordinates hit nothing) had suggested that the show path was
+never reached. Those observations are retracted; the diagnostics above were
+re-run inside the real diagnostic with the orientation state intact and with
+timestamped probes. (Interposing `QApplication::notify` had also stalled the M
+booster prewarm and was removed.)
 
 Because of the Notes blocker this stage is **not accepted** and the PR is a
 draft. Nothing here is a device claim: this remains a QEMU experiment.

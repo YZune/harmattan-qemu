@@ -152,24 +152,31 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
 - Maliit 服务日志在点击编辑区前后逐字节相同：键盘样式与 MIm* 控件在 IME 启动时就
   已建好。点击后 IME 日志没有新行，键盘窗口（`00a00002`）保持 `map=0`，show 区间
   内录下的运动帧也没有任何一帧包含键盘（同一探针在 direct 路径会映射 `00c00002`）；
-- 一个仅用于探针、临时拦截应用出站 libdbus send 调用的包装层记录到启动阶段的 44 次
-  方法调用（contextkit 订阅流量、`RequestName com.nokia.notes`、
-  `get_wall_clock_info`、Maliit 地址 `Get`），以及**点击编辑区之后没有任何出站调用**。
-  也就是说 boosted 进程根本没有走到客户端的 `showInputMethod` 调用；这不是 IME 侧
-  拒绝映射。
+- 在**真实**诊断流程内加入探针（仅测试用的临时探针动态库，经启动器适配器加载，事后
+  仓库保持干净）后，记录到点击编辑区之后的完整客户端路径：
+  `MInputContext::setFocusWidget(view)` → `activateContext` +
+  `updateWidgetInformation` → `QApplication::inputContext`/`focusWidget`（同一个
+  view）→ `MInputContext::setFocusWidget(view)` →
+  `MInputMethodState::requestSoftwareInputPanel` →
+  `Maliit::requestInputMethodPanel` → `MInputContext::filterEvent`（事件类型 199
+  `RequestSoftwareInputPanel`）→ `GlibDBusIMServerProxy::showInputMethod`。
+  因此 boosted 进程确实走到了客户端的 show 调用；这不是 IME 侧拒绝映射；
+- 但该 show 调用在同一进程内没有产生 D-Bus 消息：`showInputMethod` 入口之后没有
+  `dbus_connection_send`/`dbus_message_new_method_call`，而同一进程的其他 QDBus
+  流量有这些日志，且被拦截的真实符号已确认非空。同一次运行稍后代理重新连接：
+  `GlibDBusIMServerProxy::connectToDBus` → 地址 `Get` → `openDBusConnection` →
+  `dbus_g_proxy_new_for_peer` → `MInputContext::onDBusConnection`，大约在点击后
+  44 秒。目前的解释是：M booster 预热阶段建立的私有 D-Bus-glib 连接在点击时已不可
+  用，所以客户端 show 请求没有发出进程。
 
-所以插件初始化与私有总线连接都存在；缺失的是编辑区获得焦点（编辑帧中光标可见）后
-客户端侧的 show 触发，尚未解决。
+所以插件初始化与私有总线连接在预热时存在，编辑区获得焦点后整条 MeeGoTouch show 路径
+都会执行、show 请求也发出了——但那一刻客户端到 Maliit 服务器的连接不可用。预热的连接
+为何丢失、如何在用户输入之前重建，仍未解决。
 
-本版本 MeeGoTouch 源码中的预期路径是：`MTextEdit::focusInEvent` →
-`MTextEditPrivate::requestAutoSip`/`requestSip` 先在获得焦点的 `QGraphicsView`
-上设置 `WA_InputMethodEnabled`，调用 `QInputContext::setFocusWidget(view)`，再调用
-`MInputMethodState::requestSoftwareInputPanel()`；该 Maliit 构建中后者直接调用
-`Maliit::requestInputMethodPanel()`。一个临时拦截该路径导出函数的探针在原版模式的
-编辑区点击后没有记录到它们中的任何一个。这只是线索而非结论：在所属库内部绑定的调用
-无法被拦截，下一步是用相同手段在 direct 模式下做对照。（曾尝试拦截
-`QApplication::notify`，但会让 M booster 预热停滞——状态报告里守护进程一直等不到
-`booster-m`——已移除。）
+关于更早观察的更正：一个没有启动虚拟方向提供器的简化探针脚本（屏幕保持旋转，键盘探针
+坐标的点击根本没点中）曾让人以为 show 路径从未到达。那些观察予以撤回；上面的诊断是在
+真实诊断流程内、方向状态完整并带时间戳的探针下重新得到的。（另外，曾尝试拦截
+`QApplication::notify`，但会让 M booster 预热停滞，已移除。）
 
 由于 Notes 受阻，本阶段**未被接受**，PR 保持草稿状态。这里没有任何设备侧结论：它仍是
 QEMU 实验。
