@@ -1442,5 +1442,66 @@ class ChineseOriginalNotesTests(unittest.TestCase):
                           launcher_mode='original', launcher_pid=DAEMON_PID)
 
 
+
+class ActivationInvokerDigestTests(unittest.TestCase):
+    """A single-instance activation invoker exits after raising the window."""
+
+    digest_event = (f'N00_LAUNCHER_COMPAT event=invoker value={INVOKER_PID} '
+                    f'exe_md5={LAUNCHER.INVOKER_MD5}')
+
+    def test_live_invoker_digest_must_match(self):
+        result = LAUNCHER.validate_state(
+            calc_state(compat=[self.digest_event, app_event()]),
+            app='calc', app_pid=APP_PID)
+        self.assertEqual(result['invoker_events'], [{
+            'pid': INVOKER_PID, 'live': True, 'exe_md5': LAUNCHER.INVOKER_MD5}])
+        bad = (f'N00_LAUNCHER_COMPAT event=invoker value={INVOKER_PID} '
+               + 'exe_md5=' + '0' * 32)
+        with self.assertRaisesRegex(ValueError, 'invoker audit executable digest mismatch'):
+            LAUNCHER.validate_state(calc_state(compat=[bad, app_event()]),
+                                    app='calc', app_pid=APP_PID)
+
+    def test_dead_activation_invoker_requires_the_pinned_digest(self):
+        dead = calc_state(include_invoker=False,
+                          compat=[self.digest_event, app_event()])
+        result = LAUNCHER.validate_state(dead, app='calc', app_pid=APP_PID)
+        self.assertEqual(result['invokers'], [])
+        self.assertEqual(result['invoker_events'], [{
+            'pid': INVOKER_PID, 'live': False, 'exe_md5': LAUNCHER.INVOKER_MD5}])
+        # A dead invoker without an audit digest stays a strict failure.
+        with self.assertRaisesRegex(ValueError, 'adapter invoker PID is not a live invoker'):
+            LAUNCHER.validate_state(
+                calc_state(include_invoker=False,
+                           compat=[invoker_event(), app_event()]),
+                app='calc', app_pid=APP_PID)
+        # A dead invoker with any other digest is rejected too.
+        wrong = (f'N00_LAUNCHER_COMPAT event=invoker value={INVOKER_PID} '
+                 + 'exe_md5=' + 'f' * 32)
+        with self.assertRaisesRegex(ValueError, 'adapter invoker PID is not a live invoker'):
+            LAUNCHER.validate_state(
+                calc_state(include_invoker=False, compat=[wrong, app_event()]),
+                app='calc', app_pid=APP_PID)
+        # Malformed digest lengths are not silently treated as absent.
+        for bad in ('exe_md5=' + 'a' * 31, 'exe_md5=' + 'a' * 33,
+                    'exe_md5=' + 'g' * 32, 'exe_md5='):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError,
+                                            'malformed launcher adapter audit line'):
+                    LAUNCHER.parse_state(calc_state(
+                        include_invoker=False,
+                        compat=[f'N00_LAUNCHER_COMPAT event=invoker value={INVOKER_PID} ' + bad,
+                                app_event()]))
+
+    def test_calculator_desktop_uses_the_original_single_instance_option(self):
+        line = LAUNCHER.DESKTOP_EXEC['/usr/share/applications/calc.desktop']
+        self.assertIn('Exec=/usr/bin/invoker --single-instance --wait-term --splash ', line)
+        script = (SCRIPTS / 'launcher-guest.sh').read_text()
+        # The snapshot removes calc.desktop's X-Maemo-Service so Home executes
+        # the invoker entry instead of calling com.nokia.MApplicationIf.launch
+        # (which has no reply in the boosted process).
+        self.assertIn('/^X-Maemo-Service=/d', script)
+        self.assertIn('--single-instance --wait-term', script)
+
+
 if __name__ == '__main__':
     unittest.main()

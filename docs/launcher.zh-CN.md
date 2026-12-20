@@ -4,8 +4,8 @@
 
 这是一个进行中的可选实验。它在当前 QEMU 客户机中恢复原版 PR1.3 的
 `invoker → applauncherd → M/E Booster → 应用` 启动链，不改变默认的
-direct-invoker 路径。**本阶段尚未完成，有限诊断目前以非零状态退出**：详见
-[已验证与受阻项](#已验证与受阻项)。记录在此是为了让部分结果可审查，并明确剩余工作。
+direct-invoker 路径。**Calculator 诊断现已端到端通过；Notes 键盘诊断仍受阻，本阶段
+尚未完成**：详见[已验证与受阻项](#已验证与受阻项)。
 
 ## 本模式恢复的内容
 
@@ -58,6 +58,23 @@ Notes 服务的 Exec 行还额外追加 `-showWindow`。这是有记录的临时
 D-Bus `openNote` 激活请求未能使 Notes 窗口出现（见受阻项）。最终的完整 Exec 行由验证器
 逐字比对。
 
+两处绕行共同完成应用分发：
+
+- `calc.desktop` 在快照内追加 `--single-instance --wait-term` 并删除
+  `X-Maemo-Service=com.nokia.calc` 行。否则 Home 会使用 MApplication 的 D-Bus
+  `launch` 调用，而 boosted 进程对此无回复；改用原版 invoker 的 `--single-instance`
+  选项后，由锁定的 `single-instance` 插件通过 X11 `_NET_ACTIVE_WINDOW` 抬升已有的
+  Calculator 窗口并保持其 PID。
+- `notes.desktop` 同样在快照内追加 `--single-instance` 并删除
+  `X-Maemo-Method=...openNote` 行，使 Home 像 Calculator 一样直接执行其 Exec 行，
+  而不是调用 notes 服务。Notes 服务 Exec 行追加 `-showWindow`，否则经原版链的
+  D-Bus `openNote` 激活请求无法使 Notes 窗口出现。
+
+由于 single-instance invoker 在抬升已有窗口后立即退出，适配器会在审计行中记录 invoker
+可执行文件摘要（`event=invoker value=<pid> exe_md5=<md5>`）。只有摘要为锁定的
+`/usr/bin/invoker` 摘要时才接受已退出的 invoker PID；仍存活的 invoker 照旧检查
+`/proc/<pid>/exe` 及 MD5。
+
 同一 QEMU 适配还包括两处环境细节：
 
 - 守护进程获得 `DBUS_STARTER_BUS_TYPE=session` 与
@@ -68,7 +85,8 @@ D-Bus `openNote` 激活请求未能使 Notes 窗口出现（见受阻项）。�
 
 ## 运行
 
-以下命令已作为可选模式实现。它们**预计会在下方受阻项处失败**，不属于默认回归集合：
+以下命令已作为可选模式实现，不属于默认回归集合。Calculator 已通过；基于 Notes 的
+诊断仍会停在键盘受阻项：
 
 ```sh
 HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic
@@ -96,25 +114,24 @@ Calculator、Keyboard Notes、Chinese Notes 观察一同上报，并在旧检查
 | 启动身份 | 通过——守护进程 + e/m/q/d booster、M booster 中的 Qt 预热、booster→daemon 的 PPID、锁定二进制、`/tmp/boost*` socket、点击前无应用。 |
 | Calculator 冷启动 | 通过——Home 图标点击经由原版 invoker（适配器授权）→ applauncherd → M booster。boosted PID/exe（`applauncherd.bin`）、应用模块映射、同一 PID 与 X11 窗口归属通过校验；`ZERO_RGB` 与锁定的原版 Calculator 画面一致。 |
 | Calculator `2 + 3 = 5` 与返回 | 通过——`FIVE_RGB` 锁定画面一致，边缘滑动返回原版 Home 画面。 |
+| Calculator 同实例恢复 | 通过——返回 Home 后点击 Calculator 图标会启动第二个原版 invoker，快照的 `--single-instance` 路径由锁定的 single-instance 插件抬升已有窗口（`01000002`，PID 仍为 480）。新 invoker 随即退出；其适配器授权只有在带锁定可执行文件摘要时才被接受。最后的边缘滑动返回 Home。 |
 | 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场）保持通过。 |
 
-本稿中的受阻项：
+本稿中仍受阻的项：
 
-1. **Calculator 同实例恢复。** 边缘滑动返回 Home 后再次点击 Calculator 图标，Home
-   仍保持前台。boosted Calculator（同一 PID 与窗口）仍拥有 `com.nokia.calc`；直接向
-   `/org/maemo/m` 发送 `com.nokia.MApplicationIf.launch` 方法调用既无回复也不抬升窗口，
-   第二次点击 Home 图标或再次 launch 也没有新的 invoker 授权。同一会话内的探针显示了区别：
-   direct 路径上 `/org/maemo/m` 的 `org.freedesktop.DBus.Introspectable.Introspect`
-   返回 XML，`launch` 调用返回方法回复；boosted 路径上两个调用都以 `NoReply` 超时。
-   也就是说 boosted 应用的入站 D-Bus 分发完全没有应答，尚不涉及抬升窗口的细节。因此
-   `reopened` 观察无法通过严格前台检查，诊断在此终止。
-2. **Notes 输入。** 借助 `-showWindow` 绕行，Notes 可以打开原版 “Add your first note”
-   画面与编辑器，boosted Notes 的进程/模块身份也通过校验；但 Maliit 键盘窗口始终
-   `map=0`（同一诊断的 direct 路径会映射键盘），因此没有按键能进入 Notes：英文键盘
-   探测停在保存文本检查，中文拼音探测也无法验证。若不加 `-showWindow`，Notes 窗口
+1. **Notes 键盘输入。** 借助 `-showWindow` 绕行，Notes 可以打开原版 “Add your first note”
+   画面与编辑器，boosted Notes 的进程/模块身份也通过校验（环境中
+   `QT_IM_MODULE=MInputContext`，且映射了 `libminputcontext.so`）；但 Maliit 键盘窗口
+   始终 `map=0`（同一诊断的 direct 路径会映射键盘），因此没有按键能进入 Notes：英文
+   键盘探测停在保存文本检查，中文拼音探测也无法验证。若不加 `-showWindow`，Notes 窗口
    经该链根本不会出现。
 
-由于这两个受阻项，本阶段**未被接受**，PR 保持草稿状态。这里没有任何设备侧结论：它仍是
+相关观察：boosted 应用中发往 MApplication `launch` 方法的入站 D-Bus 调用以 `NoReply`
+超时（同一调用在 direct 路径探针中有 `Introspect` 回复与方法返回）。Calculator 恢复
+路径现已通过原版 single-instance 选项绕开该调用；同样的分发差异是否参与 Notes 键盘
+行为尚未确认。
+
+由于 Notes 受阻，本阶段**未被接受**，PR 保持草稿状态。这里没有任何设备侧结论：它仍是
 QEMU 实验。
 
 ## 尚未覆盖

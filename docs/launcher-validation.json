@@ -1,8 +1,8 @@
 {
  "date": "2026-12-20",
- "status": "DRAFT_PARTIAL — not accepted; two acceptance blockers remain",
+ "status": "DRAFT_PARTIAL — Calculator diagnostic passes; Notes keyboard blocker remains; not accepted",
  "base_commit": "2416d43319933428680c7528d65de538b1190f39",
- "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, Calculator cold open/sum/return, draft Notes launch. Same-instance resume and Notes keyboard input are blocked; shared theme, splash, Chinese typing, E-booster apps and paired performance are not covered.",
+ "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, full Calculator workflow (cold open, 2+3=5, return, same-instance resume via the original single-instance plugin, final return) and draft Notes launch. Notes keyboard input, Chinese Pinyin typing, paired performance and shared theme/splash remain blocked or out of scope.",
  "host": {
   "os": "macOS 27.2.1",
   "architecture": "arm64",
@@ -11,9 +11,9 @@
   "compiler": "Apple clang 21.0.0 (clang-2100.4.1.1)"
  },
  "source_sha256": {
-  "scripts/harmattan-qemu/arm64-launcher.py": "cb4ff584428f0dcf57086c58bb60da9d37a1e3394e3da3c98f6e242f378ecb21",
-  "scripts/harmattan-qemu/launcher-guest.sh": "1519123cf11b631b4457374486144b1491a379f1938e0ff72fc2f544175101a3",
-  "scripts/harmattan-qemu/launcher-compat-guest.c": "1a72c5caba20161b75bf20501e1e512475f5e3268d0a9f625d4af403415712a4",
+  "scripts/harmattan-qemu/arm64-launcher.py": "cad26ee80c5683d058301b5d89002cde20b14ae3ea989ba356c74a61494295f8",
+  "scripts/harmattan-qemu/launcher-guest.sh": "b67fea99a5a3720184258c0768253d3b5334e0e8a332568554bce1689ce6fd0d",
+  "scripts/harmattan-qemu/launcher-compat-guest.c": "451bd9b52bb3723d1d943ce5a2580091bbb87c1f3b9f2f9eb9501cce51d42ba8",
   "scripts/harmattan-qemu/build-launcher-compat.sh": "415825071a23d4f5c2076b5dddc2804dbbb5b59312a0bb99eb4641552208314c",
   "scripts/harmattan-qemu/diagnose-shell-guest.sh": "8152b568ab23f20b1d8bef3c82cbf9c906aad281f84ec60a4c6ae0b4f939df46",
   "scripts/harmattan-qemu/diagnose-arm64-shell.py": "a4ea06c61f73d929ed52615db3bc6cea317973d56545ada55cc4afda18568d1d",
@@ -21,18 +21,20 @@
   "scripts/harmattan-qemu/arm64-keyboard.py": "d457af078c1244c62c28d54a409af26755ef0cb83466c3d189f8298f5d4dd543",
   "scripts/harmattan-qemu/arm64-chinese.py": "d08765acda4b23244c447552bdf3d13f09565ac81e93b00ab13ed99f7727079d",
   "scripts/harmattan-qemu/run-arm64-ui.sh": "5271ca071a58fc08383fdf4599c0b0fc2ed2384ac8fb2c69c7ecf43817d2cac3",
-  "scripts/harmattan-qemu/tests/test_arm64_launcher.py": "a588931e8a887e4e85dd036ed6474fac34f0bbe67d6867a8feaefdd6814e47df",
+  "scripts/harmattan-qemu/tests/test_arm64_launcher.py": "f55cf8414ccb2042bdf9b228e76209eac77c411b6cbe3f58d98316e30cb8e6fc",
   "scripts/harmattan-qemu/prebuilt-helpers.py": "dac1e6d30e7ea636f566b0150e3683201ed72d182b292f8b2760ab9fcf864560"
  },
  "adapter": {
   "path": "scripts/harmattan-qemu/launcher-compat-guest.c",
   "guest_path": "/tmp/n00-ui-helpers/n00-launcher-compat.so",
-  "sha256": "87c8848f48a699c3f40c33f0fe4b9e5d35099fd1cb149adc82556646847a6f83",
+  "sha256": "2b77c61ecc5c5c1d57ad618aac83137ba65fd2c6790c68953aaae81e13d9e9b4",
   "scope": "LD_PRELOAD into applauncherd only; same-UID /usr/bin/invoker peer verification; allows /usr/bin/calc and /usr/bin/notes only; logs invoker/app grants; not an Aegis replacement"
  },
  "adaptations": [
   "Four snapshot-local Exec lines gain -local-theme -graphicssystem raster (calc.desktop, com.nokia.calc.service, notes.desktop, com.nokia.notes.service).",
-  "notes service Exec also gains -showWindow because D-Bus openNote activation through the chain did not bring up the Notes window.",
+  "calc.desktop gets --single-instance --wait-term and its X-Maemo-Service line is removed in the snapshot, so Home executes invoker -> single-instance plugin (_NET_ACTIVE_WINDOW) raises the existing Calculator window instead of the MApplication D-Bus launch call (NoReply in the boosted process).",
+  "notes.desktop and the notes service Exec get -showWindow because D-Bus openNote activation through the chain did not bring up the Notes window. notes.desktop also gets --single-instance --wait-term and loses X-Maemo-Method (experiment; keyboard still blocked).",
+  "The adapter records exe_md5 on the invoker audit line; a dead invoker PID (the single-instance invoker exits after activation) is accepted only with the pinned /usr/bin/invoker digest.",
   "applauncherd environment receives DBUS_STARTER_BUS_TYPE=session and DBUS_STARTER_ADDRESS=unix:path=/tmp/n00-shell-session-bus.",
   "/var/run/single-instance-locks (0700) and /var/run/applauncherd.lock (0600) are created for uid 29999.",
   "Throwaway snapshot only; invoker is restored from /usr/local/libexec/harmattan-qemu/invoker.applauncherd inside the snapshot."
@@ -62,11 +64,11 @@
    "status": "PASS",
    "command": "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
    "environment": "Python 3.12.16 with Pillow; PATH excludes the ARM cross compiler",
-   "tests_run": 634,
+   "tests_run": 637,
    "skipped": 6,
    "failures": 0,
    "errors": 0,
-   "new_launcher_validator_tests": 46,
+   "new_launcher_validator_tests": 49,
    "scope": "46 new launcher tests cover pinned components/desktop expectations, state parsing, daemon/booster/Qt-prewarm/app identity, PPid/UID/PID negatives, invoker and adapter-audit negatives, and original-mode Calculator/Notes validation negatives. Six skips are Linux/Godot platform-gated tests."
   },
   "direct_usability_regression": {
@@ -103,7 +105,7 @@
   },
   "calculator_cold_open": {
    "status": "PASS",
-   "run": "run.2EE7xj/ui",
+   "run": "run.Gn5lSU/ui",
    "app_pid": 480,
    "app_exe": "/usr/bin/applauncherd.bin",
    "app_exe_md5": "31de2c9687cac555611d4d22092f4bce",
@@ -119,26 +121,33 @@
    "scope": "Home icon tap reaches invoker (adapter grant) -> applauncherd -> M booster; original ZERO_RGB opened frame and FIVE_RGB 2+3=5 frame; edge swipe returns to the original Home frame; same PID and window."
   },
   "calculator_same_instance_resume": {
-   "status": "BLOCKED",
-   "run": "run.2EE7xj/ui",
+   "status": "PASS",
+   "run": "run.Gn5lSU/ui",
+   "mechanism": "Second Home tap on Calculator icon starts a second original invoker with --single-instance. The pinned single-instance plugin raises the existing window through X11 _NET_ACTIVE_WINDOW; the app keeps PID 480 and window 01000002. The activation invoker exits after the raise; the adapter recorded its pinned executable digest.",
    "observed": {
     "returned_active_window": "01200002",
-    "reopened_active_window": "01200002",
+    "reopened_active_window": "01000002",
+    "final_active_window": "01200002",
     "app_pid_still": 480,
-    "window_still": "00e00002",
-    "new_adapter_events_after_return": 0
+    "window_still": "01000002",
+    "compat_invoker_events": [
+     {
+      "value": 1081,
+      "live": true
+     },
+     {
+      "value": 1840,
+      "live": false,
+      "exe_md5": "f9c75ad7bc5f22c1841260aa26834299"
+     }
+    ],
+    "reopened_rgb_sha256": "430d0a56a69aa4c609e88749d5ade393a8b43428448efa7ac830634f4c0d14a8"
    },
-   "error": "wrong foreground window after Calculator input (smoke-arm64-calculator.py:174)",
-   "additional_attempts": [
-    "run.ks2bgP: second Home icon tap 2.5 s after the first (same result, active Home)",
-    "run.wNknjo: explicit dbus-send com.nokia.MApplicationIf.launch on /org/maemo/m to com.nokia.calc (no reply, no raise; active Home)",
-    "Direct-mode probe in the same session: Introspect on /org/maemo/m returned XML and com.nokia.MApplicationIf.launch returned a method reply; the boosted probe for the same calls timed out with NoReply (incoming D-Bus dispatch does not answer on the boosted process)."
-   ],
-   "scope": "The window and app PID are alive and the D-Bus name is still owned; tapping the Calculator icon or issuing the launch method does not bring the window to the foreground. Strict foreground/same-window validation is not relaxed."
+   "scope": "Strict foreground/same-window check passes. The earlier dead-invoker rejection was resolved by auditing the invoker executable digest at credential-grant time."
   },
   "notes_via_original_chain": {
    "status": "PARTIAL",
-   "run": "run.0mdvo8/ui",
+   "run": "run.cS2u9V/ui",
    "app_pid": 482,
    "app_exe": "/usr/bin/applauncherd.bin",
    "ppid": 479,
@@ -147,13 +156,13 @@
    "app_module_rx": [
     "r-xp"
    ],
-   "observed": "Original Notes 'Add your first note' screen and the new-note editor open through the chain; launcher identity validation passes for all recorded keyboard stages. Requires the snapshot -showWindow Exec adaptation; without it the Notes window does not open.",
+   "observed": "Original Notes 'Add your first note' screen and the new-note editor open through the chain, both via the notes service (-showWindow) and via a snapshot notes.desktop Exec with --single-instance and X-Maemo-Method removed. Launcher identity validation passes for the recorded keyboard stages. The Maliit keyboard window still stays unmapped in both dispatch variants.",
    "error": "real Notes database does not contain the expected keyboard text"
   },
   "notes_keyboard_input": {
    "status": "BLOCKED",
-   "run": "run.0mdvo8/ui",
-   "observed": "After tapping the new-note editor the Maliit keyboard window 00a00002 stays unmapped (map=0) in the original mode; the same diagnostic on the default direct path maps it (00c00002, map=2). No key reaches Notes: English typing/save and Chinese Pinyin entry cannot be validated.",
+   "run": "run.cS2u9V/ui",
+   "observed": "After tapping the new-note editor the Maliit keyboard window 00a00002 stays unmapped (map=0) in original mode; the same diagnostic on the default direct path maps it (00c00002, map=2). No key reaches Notes: English typing/save and Chinese Pinyin entry cannot be validated. Same result with Home executing notes.desktop Exec directly (--single-instance, X-Maemo-Method removed) and via the notes service.",
    "direct_reference_run": "run.8pLBxg/ui (PASS, keyboard editor mapped)"
   },
   "chinese_notes_launcher": {
@@ -163,11 +172,17 @@
   "paired_performance": {
    "status": "NOT RUN",
    "scope": "No READY / cold-start / warm-resume paired timings were collected for this stage; Qt prewarm cost during startup is not measured."
+  },
+  "calculator_diagnostic": {
+   "status": "PASS",
+   "command": "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
+   "run": "run.Gn5lSU/ui",
+   "result": "PASS: Calculator functional=True; host_clean=True"
   }
  },
  "blockers": [
-  "Calculator same-instance resume: Home icon re-tap leaves Home active. A direct-mode probe gets an Introspect reply and a launch method reply on /org/maemo/m; the boosted process returns NoReply to both, so incoming D-Bus dispatch is not answering before any window-raise detail.",
-  "Notes keyboard: Maliit keyboard window is not mapped in original mode, so English typing/save and Chinese Pinyin cannot be validated."
+  "Notes keyboard: the Maliit keyboard window is not mapped in original mode after opening the Notes editor; English typing/save and Chinese Pinyin cannot be validated.",
+  "Boosted app incoming D-Bus dispatch is unresponsive (Introspect and MApplication launch time out with NoReply while the direct path replies). Calculator resume now avoids that D-Bus launch call via the original single-instance option; whether the same difference affects the Notes keyboard is unresolved."
  ],
  "commands": [
   "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
@@ -178,7 +193,7 @@
   "python3 scripts/check-public-tree.py"
  ],
  "not_tested": [
-  "Same-instance resume for Calculator and Notes (blocked); no acceptance claim for single-instance behaviour.",
+  "Notes same-instance resume through the single-instance option (notes.desktop now carries --single-instance; not validated because the keyboard blocker stops the probe earlier).",
   "English Notes typing via Maliit and Chinese Pinyin (blocked).",
   "Shared theme (PR 2.2) and splash/animation handoff (PR 2.3).",
   "E-booster applications, --type=e, Clock/Calendar/Settings or any app other than Calculator and Notes.",

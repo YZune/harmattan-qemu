@@ -68,11 +68,11 @@ prepare_original_launcher() {
     # shares X-Maemo-Service; both original Exec lines must carry the same
     # snapshot-local raster/local-theme arguments.
     launcher_patch_exec_file /usr/share/applications/calc.desktop calc \
-        's|\(/usr/bin/calc\)$|\1 -local-theme -graphicssystem raster|'
+        's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance --wait-term |; s|\(/usr/bin/calc\)$|\1 -local-theme -graphicssystem raster|; /^X-Maemo-Service=/d'
     launcher_patch_exec_file /usr/share/dbus-1/services/com.nokia.calc.service calc \
         's|\(/usr/bin/calc\)$|\1 -local-theme -graphicssystem raster|'
     launcher_patch_exec_file /usr/share/applications/notes.desktop notes \
-        's|\(/usr/bin/notes\) -showWindow|\1 -local-theme -graphicssystem raster -showWindow|'
+        's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance |; s|\(/usr/bin/notes\) -showWindow|\1 -local-theme -graphicssystem raster -showWindow|; /^X-Maemo-Method=/d'
     launcher_patch_exec_file /usr/share/dbus-1/services/com.nokia.notes.service notes \
         's|\(/usr/bin/notes\)$|\1 -local-theme -graphicssystem raster -showWindow|'
     mkdir -p /var/run/single-instance-locks

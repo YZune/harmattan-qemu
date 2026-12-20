@@ -33,10 +33,10 @@ INVOKER_EXE = '/usr/bin/invoker'
 SOCKETS = ('/tmp/boostm', '/tmp/boostq', '/tmp/booste', '/tmp/boostd')
 DESKTOP_EXEC = {
     '/usr/share/applications/calc.desktop':
-        'Exec=/usr/bin/invoker --splash /usr/share/themes/blanco/meegotouch/images/splash/'
+        'Exec=/usr/bin/invoker --single-instance --wait-term --splash /usr/share/themes/blanco/meegotouch/images/splash/'
         'meegotouch-calculator-splash.jpg --type=m /usr/bin/calc -local-theme -graphicssystem raster',
     '/usr/share/applications/notes.desktop':
-        'Exec=/usr/bin/invoker --wait-term --delay=10 --type=m /usr/bin/notes '
+        'Exec=/usr/bin/invoker --single-instance --wait-term --delay=10 --type=m /usr/bin/notes '
         '-local-theme -graphicssystem raster -showWindow %U',
     '/usr/share/dbus-1/services/com.nokia.calc.service':
         'Exec=/usr/bin/invoker --splash /usr/share/themes/blanco/meegotouch/images/splash/'
@@ -162,12 +162,15 @@ def _parse_compat(body):
     for line in body.splitlines():
         if not line.startswith(b'N00_LAUNCHER_COMPAT '):
             continue
-        match = re.fullmatch(rb'N00_LAUNCHER_COMPAT event=([a-z-]+)(?: name=([^\s]+))? value=(-?\d+)', line)
+        match = re.fullmatch(rb'N00_LAUNCHER_COMPAT event=([a-z-]+)(?: name=([^\s]+))? value=(-?\d+)(?: exe_md5=([0-9a-f]{32}))?', line)
         if not match:
             raise ValueError('malformed launcher adapter audit line')
-        events.append({'event': match.group(1).decode(),
-                       'name': match.group(2).decode() if match.group(2) else None,
-                       'value': int(match.group(3))})
+        event = {'event': match.group(1).decode(),
+                 'name': match.group(2).decode() if match.group(2) else None,
+                 'value': int(match.group(3))}
+        if match.group(4):
+            event['exe_md5'] = match.group(4).decode()
+        events.append(event)
     return events
 
 
@@ -315,7 +318,15 @@ def validate_state(block, *, initial=False, app=None, app_pid=None, home_pid=Non
         for event in invoker_events:
             proc = invokers.get(event['value'])
             if not proc:
+                # A single-instance activation invoker exits after the original
+                # single-instance plugin raises the existing window. The
+                # adapter records the executable digest at credential-request
+                # time; accept a dead invoker only with the pinned digest.
+                if event.get('exe_md5') == INVOKER_MD5:
+                    continue
                 raise ValueError('adapter invoker PID is not a live invoker process')
+            if event.get('exe_md5') is not None and event['exe_md5'] != INVOKER_MD5:
+                raise ValueError('invoker audit executable digest mismatch')
             if proc['exe'] != INVOKER_EXE or proc['md5'] != INVOKER_MD5:
                 raise ValueError('original invoker executable identity mismatch')
             # Home detaches invoker (PPid becomes 1); accept only that or a
@@ -331,6 +342,10 @@ def validate_state(block, *, initial=False, app=None, app_pid=None, home_pid=Non
         'boosters': {role: proc['pid'] for role, proc in boosters.items()},
         'applications': {role[4:]: proc['pid'] for role, proc in apps.items()},
         'invokers': [proc['pid'] for proc in processes if proc['role'] == 'invoker'],
+        'invoker_events': [{'pid': event['value'],
+                            'live': any(proc['pid'] == event['value'] for proc in processes),
+                            'exe_md5': event.get('exe_md5')}
+                           for event in state['compat'] if event['event'] == 'invoker'],
         'compat_events': len(state['compat']),
         'components_verified': len(COMPONENTS),
         'sockets': sorted(state['sockets']),

@@ -4,11 +4,10 @@
 
 This is a work-in-progress, opt-in experiment. It restores the original PR1.3
 `invoker → applauncherd → M/E Booster → application` launch chain in this QEMU
-guest without changing the default direct-invoker path. **The stage is not
-complete and its bounded diagnostics currently exit nonzero**: see
+guest without changing the default direct-invoker path. **The Calculator
+diagnostic now passes end to end; the Notes keyboard diagnostic is still
+blocked, so the stage is not complete**: see
 [what is verified and what is blocked](#what-is-verified-and-what-is-blocked).
-It is recorded here so the partial result is reviewable and the remaining
-work is explicit.
 
 ## What the mode restores
 
@@ -68,10 +67,27 @@ snapshot-local files only:
 - `/usr/share/applications/notes.desktop`
 - `/usr/share/dbus-1/services/com.nokia.notes.service`
 
-The Notes service Exec line additionally gets `-showWindow`. This is a
-documented workaround: through the original chain the D-Bus `openNote`
-activation request did not bring up the Notes window (see blockers). The
-resulting Exec lines are compared exactly by the validator.
+Two documented workarounds complete the dispatch:
+
+- `calc.desktop` gains `--single-instance --wait-term` and its
+  `X-Maemo-Service=com.nokia.calc` line is removed in the snapshot. Without
+  that, Home uses the MApplication D-Bus `launch` call, which gets no reply in
+  the boosted process; the original invoker's `--single-instance` option instead
+  uses the pinned `single-instance` plugin, whose X11 `_NET_ACTIVE_WINDOW`
+  activation raises the existing Calculator window and keeps its PID.
+- `notes.desktop` also gains `--single-instance` and loses its
+  `X-Maemo-Method=...openNote` line in the snapshot, so Home executes its Exec
+  line directly like Calculator rather than calling the notes service. The
+  Notes service Exec line additionally gets `-showWindow`; through the original
+  chain the D-Bus `openNote` activation request did not bring up the Notes
+  window without it. The resulting Exec lines are compared exactly by the
+  validator.
+
+Because the single-instance invoker exits as soon as it has raised the existing
+window, the adapter records the invoker executable digest in its audit line
+(`event=invoker value=<pid> exe_md5=<md5>`). A dead invoker PID is accepted
+only with the pinned `/usr/bin/invoker` digest; a live invoker still has its
+`/proc/<pid>/exe` and `/proc/<pid>/exe` MD5 checked as before.
 
 Two more environment details are part of the same QEMU adaptation:
 
@@ -84,8 +100,9 @@ Two more environment details are part of the same QEMU adaptation:
 
 ## Run it
 
-These commands are implemented as an opt-in mode. They are **expected to fail
-at the blockers below**; they are not part of the default regression set:
+These commands are implemented as an opt-in mode and are not part of the
+default regression set. Calculator passes; the Notes-based ones still stop at
+the keyboard blocker below:
 
 ```sh
 HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic
@@ -115,31 +132,28 @@ Verified in the recorded runs (see the [validation record](launcher-validation.j
 | Startup identity | PASS — daemon + e/m/q/d boosters, Qt prewarm in the M booster, booster→daemon PPID, pinned binaries, `/tmp/boost*` sockets, no app before the tap. |
 | Calculator cold open | PASS — Home icon tap reaches the original invoker (adapter grant) → applauncherd → M booster. Boosted PID/exe (`applauncherd.bin`), app module mapping, same PID and X11 window ownership pass. The `ZERO_RGB` frame matches the pinned original Calculator. |
 | Calculator `2 + 3 = 5` and return | PASS — the `FIVE_RGB` pin matches and the edge swipe returns to the original Home frame. |
+| Calculator same-instance resume | PASS — after returning to Home, the Calculator icon tap starts a second original invoker which the snapshot `--single-instance` path lets the pinned single-instance plugin raise the existing window (`01000002`, same PID 480). The new invoker exits; its adapter grant is accepted only with the pinned executable digest. The final edge swipe returns to Home. |
 | Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions) still passes unchanged. |
 
-Blocked in this draft:
+Still blocked in this draft:
 
-1. **Calculator same-instance resume.** After the edge swipe returns to Home,
-   tapping the Calculator icon leaves Home active. The boosted Calculator
-   (same PID and window) still owns `com.nokia.calc`; a direct
-   `com.nokia.MApplicationIf.launch` method call on `/org/maemo/m` gets no reply
-   and does not raise the window, and neither a second Home tap nor a second
-   launch produces a new invoker grant. A probe in the same session showed the
-   separation: on the direct path `org.freedesktop.DBus.Introspectable.Introspect`
-   on `/org/maemo/m` returned XML and the `launch` call returned a method reply;
-   on the boosted path both calls time out with `NoReply`. The boosted app's
-   incoming D-Bus dispatch is therefore not answering at all, before any
-   window-raise detail. Consequently the `reopened` observation fails the strict
-   foreground check; the diagnostic stops there.
-2. **Notes input.** With the `-showWindow` workaround Notes opens its original
-   "Add your first note" screen and its editor, and process/module identity for
-   the boosted Notes passes. However the Maliit keyboard window stays unmapped
-   (in the same diagnostic the direct path maps it), so no key reaches Notes:
-   the English keyboard probe stops at the saved-text check, and the Chinese
-   Pinyin probe cannot be validated. Without `-showWindow`, the Notes window
-   does not come up at all through the chain.
+1. **Notes keyboard input.** With the `-showWindow` workaround Notes opens its
+   original "Add your first note" screen and its editor, and process/module
+   identity for the boosted Notes passes (`QT_IM_MODULE=MInputContext` in its
+   environment, `libminputcontext.so` mapped). However the Maliit keyboard
+   window stays unmapped (in the same diagnostic the direct path maps it), so
+   no key reaches Notes: the English keyboard probe stops at the saved-text
+   check, and the Chinese Pinyin probe cannot be validated. Without
+   `-showWindow`, the Notes window does not come up at all through the chain.
 
-Because of these two blockers this stage is **not accepted** and the PR is a
+A related observation: in the boosted app, incoming D-Bus calls to the
+MApplication `launch` method time out with `NoReply` (a direct-mode probe gets
+an `Introspect` reply and a method return for the same calls). The Calculator
+resume path now avoids that call through the original single-instance option;
+the same dispatch difference may or may not be involved in the Notes keyboard
+behaviour, which is not yet resolved.
+
+Because of the Notes blocker this stage is **not accepted** and the PR is a
 draft. Nothing here is a device claim: this remains a QEMU experiment.
 
 ## Not covered yet
