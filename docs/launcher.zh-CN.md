@@ -103,8 +103,11 @@ Calculator、Keyboard Notes、Chinese Notes 观察一同上报，并在旧检查
 1. **Calculator 同实例恢复。** 边缘滑动返回 Home 后再次点击 Calculator 图标，Home
    仍保持前台。boosted Calculator（同一 PID 与窗口）仍拥有 `com.nokia.calc`；直接向
    `/org/maemo/m` 发送 `com.nokia.MApplicationIf.launch` 方法调用既无回复也不抬升窗口，
-   第二次点击 Home 图标或再次 launch 也没有新的 invoker 授权。因此 `reopened`
-   观察无法通过严格前台检查，诊断在此终止。
+   第二次点击 Home 图标或再次 launch 也没有新的 invoker 授权。同一会话内的探针显示了区别：
+   direct 路径上 `/org/maemo/m` 的 `org.freedesktop.DBus.Introspectable.Introspect`
+   返回 XML，`launch` 调用返回方法回复；boosted 路径上两个调用都以 `NoReply` 超时。
+   也就是说 boosted 应用的入站 D-Bus 分发完全没有应答，尚不涉及抬升窗口的细节。因此
+   `reopened` 观察无法通过严格前台检查，诊断在此终止。
 2. **Notes 输入。** 借助 `-showWindow` 绕行，Notes 可以打开原版 “Add your first note”
    画面与编辑器，boosted Notes 的进程/模块身份也通过校验；但 Maliit 键盘窗口始终
    `map=0`（同一诊断的 direct 路径会映射键盘），因此没有按键能进入 Notes：英文键盘

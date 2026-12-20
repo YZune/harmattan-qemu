@@ -131,7 +131,8 @@
    "error": "wrong foreground window after Calculator input (smoke-arm64-calculator.py:174)",
    "additional_attempts": [
     "run.ks2bgP: second Home icon tap 2.5 s after the first (same result, active Home)",
-    "run.wNknjo: explicit dbus-send com.nokia.MApplicationIf.launch on /org/maemo/m to com.nokia.calc (no reply, no raise; active Home)"
+    "run.wNknjo: explicit dbus-send com.nokia.MApplicationIf.launch on /org/maemo/m to com.nokia.calc (no reply, no raise; active Home)",
+    "Direct-mode probe in the same session: Introspect on /org/maemo/m returned XML and com.nokia.MApplicationIf.launch returned a method reply; the boosted probe for the same calls timed out with NoReply (incoming D-Bus dispatch does not answer on the boosted process)."
    ],
    "scope": "The window and app PID are alive and the D-Bus name is still owned; tapping the Calculator icon or issuing the launch method does not bring the window to the foreground. Strict foreground/same-window validation is not relaxed."
   },
@@ -165,7 +166,7 @@
   }
  },
  "blockers": [
-  "Calculator same-instance resume: Home icon re-tap leaves Home active; the boosted app neither replies to com.nokia.MApplicationIf.launch nor raises its window.",
+  "Calculator same-instance resume: Home icon re-tap leaves Home active. A direct-mode probe gets an Introspect reply and a launch method reply on /org/maemo/m; the boosted process returns NoReply to both, so incoming D-Bus dispatch is not answering before any window-raise detail.",
   "Notes keyboard: Maliit keyboard window is not mapped in original mode, so English typing/save and Chinese Pinyin cannot be validated."
  ],
  "commands": [

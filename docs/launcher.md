@@ -124,8 +124,13 @@ Blocked in this draft:
    (same PID and window) still owns `com.nokia.calc`; a direct
    `com.nokia.MApplicationIf.launch` method call on `/org/maemo/m` gets no reply
    and does not raise the window, and neither a second Home tap nor a second
-   launch produces a new invoker grant. Consequently the `reopened` observation
-   fails the strict foreground check; the diagnostic stops there.
+   launch produces a new invoker grant. A probe in the same session showed the
+   separation: on the direct path `org.freedesktop.DBus.Introspectable.Introspect`
+   on `/org/maemo/m` returned XML and the `launch` call returned a method reply;
+   on the boosted path both calls time out with `NoReply`. The boosted app's
+   incoming D-Bus dispatch is therefore not answering at all, before any
+   window-raise detail. Consequently the `reopened` observation fails the strict
+   foreground check; the diagnostic stops there.
 2. **Notes input.** With the `-showWindow` workaround Notes opens its original
    "Add your first note" screen and its editor, and process/module identity for
    the boosted Notes passes. However the Maliit keyboard window stays unmapped
