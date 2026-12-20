@@ -182,6 +182,10 @@
      "/tmp/hq-exp32",
      "/tmp/hq-exp38",
      "/tmp/hq-exp40"
+    ],
+    "negative_experiments": [
+     "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
+     "Removing QT_IM_MODULE=MInputContext from the applauncherd environment did not fix the Calculator reopen (run.ty5BK8). Reverted."
     ]
    }
   },
