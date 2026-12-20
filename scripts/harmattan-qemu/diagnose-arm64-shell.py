@@ -1111,6 +1111,10 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     keyboard_result['notes'] = keyboard.validate_notes((out/'serial.log').read_bytes(), home,
                         {stage:raw_frame('keyboard-'+stage) for stage in keyboard.STAGES},
                         launcher_mode=args.launcher, launcher_pid=launcher_pid)
+                    keyboard_result['resume'] = keyboard.validate_resume(
+                        (out/'serial.log').read_bytes(), home,
+                        keyboard_result['notes']['notes_pid'], keyboard_result['notes']['window'],
+                        launcher_mode=args.launcher, launcher_pid=launcher_pid)
                     home_frames = guest_clock.compare_home_frames(raw_frame('settled'), raw_frame('keyboard-returned'), systemui_on and clock_on)
                     if not home_frames['content_equal']:
                         raise ValueError('Notes did not restore original Home content')

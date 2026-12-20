@@ -39,6 +39,21 @@ def notes():
     return data
 
 
+def resume(*, pid=400, active='00000020', text=True, count=1,
+           mapped=None, exit_code=0):
+    if mapped is None:
+        mapped = [('00000020', 2)]
+    windows = ''.join(f'N00_X11_WINDOW id={window} map={state} geometry=864x480+0+0 '
+                      f'pid={pid} class=6e6f746573004e6f74657300\n' for window, state in mapped)
+    return ('\nN00_RESUME_BEGIN\nN00_NOTES_PID %d\n' % pid + process('notes', 400).replace(
+                'Pid:\t400', f'Pid:\t{pid}').replace('Tgid:\t400', f'Tgid:\t{pid}') +
+            f'{KEYBOARD.NOTES_MD5}  /usr/bin/notes\n{KEYBOARD.NOTES_MD5}  /proc/{pid}/exe\n'
+            'QT_IM_MODULE=MInputContext\nN00_NOTES_INPUT_CONTEXT_MAPPED\n'
+            f'N00_X11_ACTIVE id={active}\n' + windows +
+            ('N00_NOTES_TEXT_HEX 51656D75\n' if text else '') +
+            f'N00_NOTES_COUNT {count}\nN00_RESUME_EXIT_{exit_code}\nN00_RESUME_DONE\n').encode()
+
+
 def frames():
     header = b'P6\n864 480\n255\n'
     output = {}
@@ -82,6 +97,28 @@ class KeyboardTests(unittest.TestCase):
         stale[len(b'P6\n864 480\n255\n')+((479-20)*864+470)*3] = 0
         with self.assertRaises(ValueError): KEYBOARD.validate_notes(notes(),home,{**good_frames,'typed':bytes(stale)})
         with self.assertRaises(ValueError): KEYBOARD.validate_notes(notes(),home,{**good_frames,'symbols':good_frames['deleted']})
+
+    def test_same_instance_resume_check_requires_same_window_and_single_instance(self):
+        self.assertEqual(KEYBOARD.validate_resume(resume(), {}, 400, '00000020')['same_instance'], True)
+        self.assertEqual(KEYBOARD.validate_resume(resume(), {}, 400, '00000020')['duplicate_windows'], 0)
+        with self.assertRaisesRegex(ValueError, 'did not retain the same instance'):
+            KEYBOARD.validate_resume(resume(pid=401), {}, 400, '00000020')
+        with self.assertRaisesRegex(ValueError, 'did not raise the original Notes window'):
+            KEYBOARD.validate_resume(resume(active='00000010'), {}, 400, '00000020')
+        with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
+            KEYBOARD.validate_resume(resume(mapped=[('00000020', 2), ('00000030', 2)]),
+                                     {}, 400, '00000020')
+        with self.assertRaisesRegex(ValueError, 'text changed after re-tap'):
+            KEYBOARD.validate_resume(resume(text=False, count=0), {}, 400, '00000020')
+        with self.assertRaisesRegex(ValueError, 'Notes resume inspector failed'):
+            KEYBOARD.validate_resume(resume(exit_code=1), {}, 400, '00000020')
+        with self.assertRaisesRegex(ValueError, 'missing or duplicate Notes resume observation'):
+            KEYBOARD.validate_resume(b'no resume observation here\n', {}, 400, '00000020')
+        with self.assertRaisesRegex(ValueError, 'missing or duplicate Notes resume observation'):
+            KEYBOARD.validate_resume(resume() + resume(), {}, 400, '00000020')
+        with self.assertRaisesRegex(ValueError, 'missing launcher identity'):
+            KEYBOARD.validate_resume(resume(), {}, 400, '00000020',
+                                     launcher_mode='original', launcher_pid=1)
 
     def test_portrait_crop_matches_native_rotation(self):
         data=bytearray(b'P6\n864 480\n255\n'+b'\0'*(864*480*3))

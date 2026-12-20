@@ -1,8 +1,8 @@
 {
  "date": "2026-12-21",
- "status": "DRAFT_PARTIAL — Calculator and the Chinese original-mode Notes session pass; the English original-mode Notes probe passes every functional/keyboard/pixel/identity check but the strict keyboard show/hide motion gate fails on full-black transition frames; not accepted",
+ "status": "DRAFT_PARTIAL — Calculator and the Chinese original-mode Notes session pass; the English original-mode Notes probe passes every functional/keyboard/pixel/identity check and the single-instance re-tap resume, but the strict keyboard show/hide motion gate fails on full-black transition frames; not accepted",
  "base_commit": "2416d43319933428680c7528d65de538b1190f39",
- "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, full Calculator workflow (cold open, 2+3=5, return, same-instance resume via the original single-instance plugin, final return) and draft Notes launch. Notes keyboard input, Chinese Pinyin typing, paired performance and shared theme/splash remain blocked or out of scope.",
+ "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, full Calculator workflow (cold open, 2+3=5, return, same-instance resume via the original single-instance plugin, final return), Notes keyboard input (English and Chinese Pinyin) and Notes same-instance re-tap resume. Paired performance and shared theme/splash remain out of scope.",
  "host": {
   "os": "macOS 27.2.1",
   "architecture": "arm64",
@@ -76,10 +76,12 @@
   "direct_usability_regression": {
    "status": "PASS",
    "command": "sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-headless-diagnostic",
-   "run": "run.8pLBxg/ui",
-   "total_wall_seconds": 150.444,
+   "run": "run.1UwSGh/ui",
+   "total_wall_seconds": 163.48,
    "result": "PASS: original keyboard, Notes, Calculator transitions and GPU",
-   "scope": "Default direct-invoker path with keyboard, Notes save/reopen and Calculator transitions; confirms the default path was not changed by the opt-in launcher work."
+   "scope": "Default direct-invoker path with keyboard, Notes save/reopen and Calculator transitions; confirms the default path was not changed by the opt-in launcher work.",
+   "observed": "Default direct-invoker path with keyboard, Notes save/reopen, Calculator transitions, and the new Notes single-instance re-tap observation: after returning to Home the probe re-taps the Notes icon and keyboard.validate_resume passes for direct mode too (notes_pid 605, window 01000002, duplicate_windows 0, saved text 51656D75). MOTION: intermediate_frames=True; black_free=True.",
+   "previous_run": "run.8pLBxg/ui"
   },
   "original_launcher_startup": {
    "status": "PASS",
@@ -156,14 +158,14 @@
    "app_exe": "/usr/bin/applauncherd.bin",
    "app_module": "/usr/bin/notes",
    "daemon_pid": 486,
-   "observed": "Boosted Notes opens its original \"Add your first note\" screen and editor through the chain. After the editor tap the Maliit keyboard window 00a00002 maps (map=2); the probe types Qemu with real text responses and Backspace; the note is saved and read back from the real Notes database (51656D75); uppercase/lowercase/symbol/reopen keyboard layout hashes, popup band and magnifier checks pass; launcher/Notes identity checks pass for all 8 stages (keyboard.functional_checks_passed = true).",
+   "observed": "Boosted Notes opens its original \"Add your first note\" screen and editor through the chain. After the editor tap the Maliit keyboard window 00a00002 maps (map=2); the probe types Qemu with real text responses and Backspace; the note is saved and read back from the real Notes database (51656D75); uppercase/lowercase/symbol/reopen keyboard layout hashes, popup band and magnifier checks pass; launcher/Notes identity checks pass for all 8 stages (keyboard.functional_checks_passed = true). A re-tap of the Notes icon from Home resumes the same boosted Notes window through the original single-instance chain (run.MZkelD; see notes_single_instance_resume).",
    "error": "keyboard show/hide contains unexpected black frames",
    "note": "The strict show/hide motion gate fails: full-black frames in all four transitions (see notes_keyboard_transitions)."
   },
   "notes_keyboard_input": {
    "status": "FUNCTIONAL PASS — keyboard maps and typing/save/read-back/pixel/identity checks pass; transition flash gate still fails",
-   "run": "run.Ou8nhs/ui",
-   "observed": "Original-mode Notes editor tap maps the Maliit keyboard (00a00002 map=2) on the first tap; the full English probe passes: 8 stages, typed Qemu, real text responses, Backspace, saved note read back from the real Notes database, pinned layout hashes, clean popup band, same Notes PID, boosted launcher identity validation for every stage. The subsequent keyboard show/hide motion gate fails with full-black frames (see notes_keyboard_transitions).",
+   "run": "run.MZkelD/ui",
+   "observed": "Original-mode Notes editor tap maps the Maliit keyboard (00a00002 map=2) on the first tap; the full English probe passes: 8 stages, typed Qemu, real text responses, Backspace, saved note read back from the real Notes database, pinned layout hashes, clean popup band, same Notes PID, boosted launcher identity validation for every stage. The subsequent keyboard show/hide motion gate fails with full-black frames (see notes_keyboard_transitions). The same run also validated the Notes single-instance re-tap from Home (keyboard.validate_resume; see notes_single_instance_resume).",
    "direct_reference_run": "run.8pLBxg/ui (PASS, keyboard editor mapped, zero black samples)",
    "debug_evidence": {
     "direct_keyboard_window": "00c00002 map=2",
@@ -284,33 +286,49 @@
   },
   "notes_keyboard_transitions": {
    "status": "FAIL",
-   "run": "run.Ou8nhs/ui",
-   "direct_baseline_run": "run.8pLBxg/ui (0 black samples in all four transitions)",
-   "observed": "keyboard.motion.analyze reports full-black frames (maximum_black_pixels 414720 of 414720) in every transition of the original-mode run: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s. The whole screen clears to black right after the keyboard slide animation ends and the previous frame returns afterwards; the cause is not known.",
+   "run": "run.MZkelD/ui",
+   "direct_baseline_run": "run.8pLBxg/ui and run.WFfsA7/ui (0 black samples in all four transitions)",
+   "observed": "keyboard.motion.analyze reports full-black frames (maximum_black_pixels 414720 of 414720) in every transition of the original-mode run run.MZkelD: show 18 samples / 347, hide-save 5 / 227, show-again 28 / 234, hide-cancel 5 / 160. The whole screen clears to black right after the page-transition animation ends and the previous frame returns afterwards; the cause is not known. Earlier original run run.Ou8nhs had the same pattern (20/360, 7/239, 29/234, 5/159).",
    "transitions": {
     "show": {
-     "black_samples": 20,
-     "samples": 360
+     "black_samples": 18,
+     "samples": 347
     },
     "hide-save": {
-     "black_samples": 7,
-     "samples": 239
+     "black_samples": 5,
+     "samples": 227
     },
     "show-again": {
-     "black_samples": 29,
+     "black_samples": 28,
      "samples": 234
     },
     "hide-cancel": {
      "black_samples": 5,
-     "samples": 159
+     "samples": 160
     }
    },
    "scope": "Notes-specific sampled show/hide gate; not FPS or all-app acceptance"
+  },
+  "notes_single_instance_resume": {
+   "status": "PASS",
+   "run": "run.MZkelD/ui",
+   "notes_pid": 492,
+   "window": "00e00002",
+   "invoker_pids": [
+    1014,
+    4226
+   ],
+   "compat_events": 3,
+   "duplicate_windows": 0,
+   "observed": "After the English keyboard probe returned to Home, the probe re-tapped the Notes icon at the same Home position. The original invoker handed the activation to the original single-instance chain: the existing boosted Notes process (pid 492, app module /usr/bin/notes, exe /usr/bin/applauncherd.bin, PPid 489) stayed the only Notes process, the same X11 window 00e00002 became the foreground window again with map=2 and unchanged 864x480 geometry, the saved note text 51656D75 was still in the real Notes database, and validate_app_block passed for the resume observation with a second adapter invoker event (pid 4226, exe md5 f9c75ad7bc5f22c1841260aa26834299; compat events 3; app-notes pid unchanged). No duplicate Notes window was mapped; keyboard-resumed.png shows the Notes list with the saved note Qemu. The probe then swiped back to Home for the Calculator transition run.",
+   "screenshot": "keyboard-resumed.png",
+   "scope": "Notes re-activation from the original Home through the original invoker/applauncherd/single-instance chain",
+   "direct_run": "run.1UwSGh/ui",
+   "direct_observed": "The default --usability-headless-diagnostic also exercises the same re-tap: in direct mode the same Notes process 605 and window 01000002 come back to the foreground with no duplicate window and the saved text 51656D75, and keyboard.validate_resume passes (launcher_mode='direct'). The direct path's keyboard motion gate still passes (0 black samples)."
   }
  },
  "blockers": [
-  "Notes keyboard show/hide: full-black frames in all four transitions of the original-mode English run (show 0.26 s, hide-save 0.09 s, show-again 0.39 s, hide-cancel 0.06 s; direct baseline 0). The whole screen clears to black right after the keyboard slide animation ends, then the previous frame returns. Cause not identified; the strict transition gate is kept.",
-  "Notes same-instance resume through the single-instance option is not validated (the English keyboard probe stops at the transition gate before the resume path)."
+  "Notes keyboard show/hide: full-black frames in all four transitions of the original-mode English run (run.MZkelD: show 18/347 samples, hide-save 5/227, show-again 28/234, hide-cancel 5/160; direct baseline 0). The whole screen clears to black right after the page-transition animation ends, then the previous frame returns. Compositor trace shows the same compositor state sequence as the direct baseline; cause not identified; the strict transition gate is kept."
  ],
  "commands": [
   "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
@@ -321,7 +339,6 @@
   "python3 scripts/check-public-tree.py"
  ],
  "not_tested": [
-  "Notes same-instance resume through the single-instance option.",
   "Shared theme (PR 2.2) and splash/animation handoff (PR 2.3).",
   "E-booster applications, --type=e, Clock/Calendar/Settings or any app other than Calculator and Notes.",
   "Paired performance samples for READY, cold start and warm resume.",

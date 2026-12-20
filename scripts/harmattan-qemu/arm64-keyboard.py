@@ -99,6 +99,7 @@ def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=N
     if tuple(stage.decode() for stage, _ in blocks) != STAGES:
         raise ValueError('missing or reordered Notes observations')
     notes_pid = None
+    notes_window = None
     launcher_stages = {}
     for stage, block in blocks:
         raw_block = block
@@ -141,8 +142,10 @@ def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=N
         if stage == b'returned':
             if active.decode() != home['home_window']:
                 raise ValueError('keyboard workflow did not return to Home')
-        elif not re.search(rb'^N00_X11_WINDOW id='+active+rb' map=2 geometry=864x480\+0\+0 pid='+pid+rb' class=6e6f746573004e6f74657300$', block, re.M):
-            raise ValueError('original Notes window is not focused')
+        else:
+            notes_window = active.decode()
+            if not re.search(rb'^N00_X11_WINDOW id='+active+rb' map=2 geometry=864x480\+0\+0 pid='+pid+rb' class=6e6f746573004e6f74657300$', block, re.M):
+                raise ValueError('original Notes window is not focused')
     if set(frames) != set(STAGES):
         raise ValueError('incomplete keyboard frames')
     # Magnifier residue in the transparent band must clear to the actual blank
@@ -162,11 +165,67 @@ def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=N
         raise ValueError('original uppercase, lowercase, symbol or reopened keyboard pixels changed')
     if different(crops['editor'], crops['empty']) < 50000 or different(crops['symbols'], crops['saved']) < 50000:
         raise ValueError('keyboard show, symbol switch or hide had no material effect')
-    result = {'notes_pid':int(notes_pid), 'saved_text':'Qemu', 'database_read_only':True,
+    result = {'notes_pid':int(notes_pid), 'window':notes_window, 'saved_text':'Qemu', 'database_read_only':True,
             'same_instance':True, 'key_magnifier_residue_pixels':0, 'layout_rgb_sha256':layout_hashes,
             'stages':list(STAGES), 'launcher_mode': launcher_mode}
     if launcher_mode == 'original':
         result['launcher_stages'] = launcher_stages
+    return result
+
+
+def resume_block(data):
+    data = data.replace(b'\r', b'')
+    if data.count(b'N00_RESUME_BEGIN') != 1 or data.count(b'N00_RESUME_DONE') != 1:
+        raise ValueError('missing or duplicate Notes resume observation')
+    blocks = re.findall(rb'^N00_RESUME_BEGIN\n(.*?)\nN00_RESUME_DONE$', data, re.M | re.S)
+    if len(blocks) != 1:
+        raise ValueError('invalid Notes resume observation boundaries')
+    return blocks[0]
+
+
+def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direct', launcher_pid=None):
+    """Re-tapping the Notes icon at Home must raise the same original instance."""
+    block = resume_block(data)
+    raw_block = block
+    if launcher_mode == 'original':
+        launcher_blocks = launcher.state_blocks(raw_block)
+        if len(launcher_blocks) != 1:
+            raise ValueError('missing launcher identity in Notes resume observation')
+        block = launcher.strip_state(raw_block)
+    if unique(rb'^N00_RESUME_EXIT_(\d+)$', block) != b'0':
+        raise ValueError('Notes resume inspector failed')
+    pid = unique(rb'^N00_NOTES_PID ([1-9]\d*)$', block)
+    if int(pid) != notes_pid:
+        raise ValueError('Notes did not retain the same instance after re-tap')
+    process = unique(rb'^Name:\s*notes\nState:\s*[RSD][^\n]*\nTgid:\s*(\d+)\nPid:\s*(\d+)\nPPid:\s*(\d+)\nTracerPid:\s*0\nUid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\n', block)
+    if process[0:2] != (pid, pid) or process[3:] != (b'29999',) * 4:
+        raise ValueError('Notes process identity mismatch after re-tap')
+    expected_exe_md5 = launcher.APPLAUNCHERD_MD5 if launcher_mode == 'original' else NOTES_MD5
+    if unique(rb'^([a-f0-9]{32})  /proc/' + pid + rb'/exe$', block).decode() != expected_exe_md5:
+        raise ValueError('Notes executable was replaced after re-tap')
+    resumed_state = None
+    if launcher_mode == 'original':
+        ppid = int(process[2])
+        if ppid != launcher_pid:
+            raise ValueError('boosted Notes is not owned by original applauncherd after re-tap')
+        resumed_state = launcher.validate_app_block(
+            raw_block, 'notes', app_pid=int(pid), home_pid=home['pids']['meegotouchhome'],
+            daemon_pid=launcher_pid)
+    if b'QT_IM_MODULE=MInputContext\n' not in block or b'N00_NOTES_INPUT_CONTEXT_MAPPED\n' not in block:
+        raise ValueError('Notes input context missing after re-tap')
+    rows = re.findall(rb'^N00_NOTES_TEXT_HEX ([A-F0-9]*)$', block, re.M)
+    if rows != [b'51656D75'] or int(unique(rb'^N00_NOTES_COUNT (\d+)$', block)) != 1:
+        raise ValueError('real Notes database text changed after re-tap')
+    active = unique(rb'^N00_X11_ACTIVE id=([a-f0-9]{8})$', block)
+    if active.decode() != notes_window:
+        raise ValueError('re-tap did not raise the original Notes window')
+    mapped = re.findall(rb'^N00_X11_WINDOW id=([a-f0-9]{8}) map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=6e6f746573004e6f74657300$', block, re.M)
+    if mapped != [active]:
+        raise ValueError('re-tap created a duplicate Notes window or changed its geometry')
+    result = {'notes_pid': int(pid), 'window': active.decode(), 'same_instance': True,
+              'duplicate_windows': 0, 'saved_text': 'Qemu'}
+    if launcher_mode == 'original':
+        result['launcher'] = resumed_state
     return result
 
 
@@ -262,10 +321,27 @@ def _run_probe(qmp, serial, wait_line, capture, display, rotation, out, drain, f
     tap(90,70); wait(2)
     recorder.finish()
     capture('keyboard-cancelled')
-    pointer(0,420,True)
-    for i in range(1,21): wait(.05); pointer(i*21,420,True)
-    pointer(420,420,False)
+    def swipe_back():
+        pointer(0,420,True)
+        for i in range(1,21): wait(.05); pointer(i*21,420,True)
+        pointer(420,420,False)
+    swipe_back()
     observe('returned',5)
+    # Re-tap the Notes icon from Home: the original --single-instance chain
+    # must raise the existing Notes window from the same boosted process
+    # instead of starting a second instance (validated for both launcher
+    # modes; the original mode also checks the boosted launcher state).
+    tap(70,827)
+    wait(8)
+    command("printf '\\nN00_RESUME_BEGIN\\n'; sh /tmp/n00-shell-guest.sh keyboard-inspect; "
+            "printf '\\nN00_RESUME_EXIT_%s\\n' $?", 'N00_RESUME_DONE')
+    capture('keyboard-resumed')
+    print('KEYBOARD: resumed', flush=True)
+    # Both paths raise the Notes window again; return to Home for the
+    # Calculator transition run that follows.
+    swipe_back()
+    wait(5)
+    capture('keyboard-resume-home')
     result = {'scope':'QMP press to first changed guest RAM text region; includes 120 ms press and sampling overhead; not display latency or FPS',
               'notes_home_tap_to_empty_seconds':launch_seconds,
               'text_response':measurements, 'idle_cpu':idle_cpu}

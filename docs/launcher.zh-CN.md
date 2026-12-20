@@ -140,9 +140,10 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
 | Calculator 冷启动 | 通过——Home 图标点击经由原版 invoker（适配器授权）→ applauncherd → M booster。boosted PID/exe（`applauncherd.bin`）、应用模块映射、同一 PID 与 X11 窗口归属通过校验；`ZERO_RGB` 与锁定的原版 Calculator 画面一致。 |
 | Calculator `2 + 3 = 5` 与返回 | 通过——`FIVE_RGB` 锁定画面一致，边缘滑动返回原版 Home 画面。 |
 | Calculator 同实例恢复 | 通过——返回 Home 后点击 Calculator 图标会启动第二个原版 invoker，快照的 `--single-instance` 路径由锁定的 single-instance 插件抬升已有窗口（`01000002`，PID 仍为 480）。新 invoker 随即退出；其适配器授权只有在带锁定可执行文件摘要时才被接受。最后的边缘滑动返回 Home。 |
-| 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场）保持通过。 |
-| 经原版链的 Notes | 部分通过——boosted Notes（`run.Ou8nhs` 中 PID 493）打开原版 “Add your first note” 画面与编辑器；点击编辑区后 Maliit 键盘窗口（`00a00002`）映射（`map=2`），探针输入 `Qemu` 并测得真实文本响应与 Backspace，保存的笔记从真实 Notes 数据库回读（`51656D75`），大写/小写/符号/重开键盘像素哈希与锁定布局一致，弹窗带干净，每个阶段的原版启动器/Notes 身份检查都通过。 |
-| Notes 键盘显示/隐藏转场 | 失败——严格的 show/hide 运动门禁在 `run.Ou8nhs` 的四个转场中都发现全黑帧：show 20 个采样 / 0.26 s，hide-save 7 / 0.09 s，show-again 29 / 0.39 s，hide-cancel 5 / 0.06 s（direct 基线 `run.8pLBxg`：0 个）。黑色帧是键盘滑入动画刚结束时出现的整屏清空，随后前一帧又回来。原因尚未查明。 |
+| 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场，以及同样的 Notes 重按恢复检查）保持通过（`run.1UwSGh`：`PASS: original keyboard, Notes, Calculator transitions and GPU`，运动门禁 `black_free=True`）。 |
+| 经原版链的 Notes | 部分通过——boosted Notes（`run.MZkelD` 中 PID 492，`run.Ou8nhs` 中 PID 493）打开原版 “Add your first note” 画面与编辑器；点击编辑区后 Maliit 键盘窗口（`00a00002`）映射（`map=2`），探针输入 `Qemu` 并测得真实文本响应与 Backspace，保存的笔记从真实 Notes 数据库回读（`51656D75`），大写/小写/符号/重开键盘像素哈希与锁定布局一致，弹窗带干净，每个阶段的原版启动器/Notes 身份检查都通过。 |
+| Notes 同实例恢复 | 通过——键盘探针返回 Home 后再次点击 Notes 图标，经原版 invoker → applauncherd → `--single-instance` 链：同一个 boosted Notes 进程（`run.MZkelD` 中 PID 492）和同一个 X11 窗口（`00e00002`，`map=2`，864×480）回到前台，没有出现第二个 Notes 进程或窗口，保存的文本 `51656D75` 仍在真实 Notes 数据库中，且恢复观察的启动器状态通过 `validate_app_block`（新增第二个适配器 invoker 事件：PID 4226，锁定可执行文件摘要）。随后探针滑回 Home 以执行 Calculator 转场。默认 direct 路径同样校验了这次重按（`run.1UwSGh` 中 PID 605、窗口 `01000002`）。 |
+| Notes 键盘显示/隐藏转场 | 失败——严格的 show/hide 运动门禁在 `run.MZkelD` 的四个转场中都发现全黑帧：show 18 个采样 / 0.27 s，hide-save 5 / 0.05 s，show-again 28 / 0.37 s，hide-cancel 5 / 0.06 s（direct 基线 `run.8pLBxg`、`run.WFfsA7`：0 个）。黑色帧是 Notes 页面转场动画刚结束时、光标与键盘出现之前出现的整屏清空，随后前一帧又回来。原因尚未查明。 |
 | 中文启动器运行 | 通过——`run.O71Qat`：原版启动器、System UI 字体、中文 locale/catalog 与 Sogou 拼音均在原版模式下完成校验；Maliit 键盘在全部 7 个拼音阶段映射，布局切换、候选与上屏正常，保存的笔记从真实 Notes 数据库回读为“你好”，每个阶段的启动器身份块通过，最终返回原版 Home 画面。 |
 
 本稿中仍受阻的项：
@@ -169,9 +170,19 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
   在编辑器获得焦点时仍存活；第一次点击的 `showInputMethod()` 成功发送并弹出键盘。
   加上 `MTheme` shim 后，原来的本地 Blanco 主题恢复（标题栏、Save、`+` 图标），不再
   出现远程主题 pixmap 失效造成的红色占位填充。
-- 每次键盘转场把整屏清成黑色 0.06–0.39 s 的原因仍未知。两种模式下 IME 服务完全
+- 每次键盘转场把整屏清成黑色 0.05–0.39 s 的原因仍未知。两种模式下 IME 服务完全
   相同；每次观察时 Notes、键盘与 pid-0 覆盖窗口的 X11 几何/映射状态都与 direct 基线
   一致。
+- 临时合成器跟踪探针（预加载在 matrices 辅助库旁的 LD_PRELOAD；实验后已还原）拦截了
+  原版合成器的非虚函数入口（`MCompositeManagerPrivate`/`MCompositeWindow`/
+  `MTexturePixmapItem` 等）以及 `glClear` 帧起始。在 direct 基线与原版运行中，每个
+  键盘阶段的合成器状态序列完全相同（`SETVISIBLE` 切换、unredirect/redirect、
+  `ENABLE_COMPOSITING`、覆盖层显示/隐藏、动画结束、direct-FB 渲染）：点击编辑区后
+  两种运行都短暂让合成器把屏幕交给全屏窗口的 direct FB 渲染，页面转场期间没有任何
+  合成器场景帧。因此全黑帧不是合成器清屏、覆盖层切换、display-off 或动画辅助库造成
+  的。原版运行中编辑器先无光标约 0.1 s，随后整屏黑约 0.3 s，同一帧恢复后键盘出现；
+  direct 基线则立即出现光标，键盘出现得更晚。剩余差异在该 direct 渲染区间里的应用
+  /输入法时序。
 
 关于更早观察的更正：一个没有启动虚拟方向提供器的简化探针脚本（屏幕保持旋转，键盘
 探针坐标的点击根本没点中）曾让人以为 show 路径从未到达。那些观察予以撤回。（另外，

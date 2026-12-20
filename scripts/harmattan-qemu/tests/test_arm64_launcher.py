@@ -325,6 +325,41 @@ def keyboard_segment(stage):
             f'N00_KEYBOARD_DONE_{stage}\n'.encode())
 
 
+def keyboard_resume_stage(*, launcher_mode='original', state=None, pid=APP_PID,
+                          ppid=None, active='00000020', mapped=None, text=True,
+                          exit_code=0, include_state=None, binary_md5=None,
+                          exe_md5=None):
+    if include_state is None:
+        include_state = launcher_mode == 'original'
+    if ppid is None:
+        ppid = DAEMON_PID if launcher_mode == 'original' else 1
+    if exe_md5 is None:
+        exe_md5 = (LAUNCHER.APPLAUNCHERD_MD5 if launcher_mode == 'original'
+                   else KEYBOARD.NOTES_MD5)
+    binary_md5 = binary_md5 or KEYBOARD.NOTES_MD5
+    if mapped is None:
+        mapped = [('00000020', 2)]
+    lines = ['N00_RESUME_BEGIN', f'N00_NOTES_PID {pid}',
+             'Name:\tnotes', 'State:\tS (sleeping)',
+             f'Tgid:\t{pid}', f'Pid:\t{pid}', f'PPid:\t{ppid}', 'TracerPid:\t0',
+             'Uid:\t29999\t29999\t29999\t29999',
+             f'{binary_md5}  /usr/bin/notes', f'{exe_md5}  /proc/{pid}/exe',
+             'QT_IM_MODULE=MInputContext', 'N00_NOTES_INPUT_CONTEXT_MAPPED',
+             f'N00_X11_ACTIVE id={active}']
+    for window, map_state in mapped:
+        lines.append(f'N00_X11_WINDOW id={window} map={map_state} geometry=864x480+0+0 '
+                     f'pid={pid} class={NOTES_CLASS_HEX}')
+    if text:
+        lines.append('N00_NOTES_TEXT_HEX 51656D75')
+    lines.append(f'N00_NOTES_COUNT {int(text)}')
+    if include_state:
+        if state is None:
+            state = notes_state(app_pid=pid)
+        lines.append(state.decode())
+    lines += [f'N00_RESUME_EXIT_{exit_code}', 'N00_RESUME_DONE']
+    return ('\n'.join(lines) + '\n').encode()
+
+
 def chinese_stage(stage, *, launcher_mode='original', state=None, pid=APP_PID,
                   state_app_pid=None, ppid=None, exe_md5=None, active=None,
                   binary_md5=None, include_state=None):
@@ -1256,6 +1291,49 @@ class KeyboardOriginalNotesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing launcher identity in Notes observation'):
             self.validate(keyboard_serial(launcher_mode='direct'), launcher_mode='original',
                           launcher_pid=DAEMON_PID)
+
+    def test_same_instance_retap_raises_the_existing_notes_window(self):
+        serial = keyboard_serial()
+        result = KEYBOARD.validate_resume(serial + keyboard_resume_stage(), NOTES_HOME,
+                                          APP_PID, '00000020',
+                                          launcher_mode='original', launcher_pid=DAEMON_PID)
+        self.assertEqual(result['notes_pid'], APP_PID)
+        self.assertEqual(result['window'], '00000020')
+        self.assertTrue(result['same_instance'])
+        self.assertEqual(result['duplicate_windows'], 0)
+        self.assertEqual(result['saved_text'], 'Qemu')
+        self.assertEqual(result['launcher']['applications'], {'notes': APP_PID})
+        self.assertEqual(result['launcher']['app']['pid'], APP_PID)
+        # A visible second Notes window (duplicate instance) is rejected even
+        # when the original window is still the foreground window.
+        duplicate = keyboard_resume_stage(mapped=[('00000020', 2), ('00000030', 2)])
+        with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
+            KEYBOARD.validate_resume(serial + duplicate, NOTES_HOME, APP_PID, '00000020',
+                                     launcher_mode='original', launcher_pid=DAEMON_PID)
+        # A different foreground window means the re-tap did not raise Notes.
+        with self.assertRaisesRegex(ValueError, 'did not raise the original Notes window'):
+            KEYBOARD.validate_resume(serial + keyboard_resume_stage(active='00000010'),
+                                     NOTES_HOME, APP_PID, '00000020',
+                                     launcher_mode='original', launcher_pid=DAEMON_PID)
+        # A restarted application after the re-tap (new boosted PID) is not a resume.
+        with self.assertRaisesRegex(ValueError, 'did not retain the same instance'):
+            KEYBOARD.validate_resume(serial + keyboard_resume_stage(pid=APP_PID + 1),
+                                     NOTES_HOME, APP_PID, '00000020',
+                                     launcher_mode='original', launcher_pid=DAEMON_PID)
+        # Missing launcher identity and a state whose app PID disagrees are rejected.
+        with self.assertRaisesRegex(ValueError, 'missing launcher identity'):
+            KEYBOARD.validate_resume(serial + keyboard_resume_stage(include_state=False),
+                                     NOTES_HOME, APP_PID, '00000020',
+                                     launcher_mode='original', launcher_pid=DAEMON_PID)
+        mismatch = notes_state(app_pid=APP_PID + 1)
+        with self.assertRaises(ValueError):
+            KEYBOARD.validate_resume(serial + keyboard_resume_stage(state=mismatch),
+                                     NOTES_HOME, APP_PID, '00000020',
+                                     launcher_mode='original', launcher_pid=DAEMON_PID)
+        # The original-mode resume observation is required exactly once.
+        with self.assertRaisesRegex(ValueError, 'missing or duplicate Notes resume observation'):
+            KEYBOARD.validate_resume(serial, NOTES_HOME, APP_PID, '00000020',
+                                     launcher_mode='original', launcher_pid=DAEMON_PID)
 
     def test_original_mode_requires_launcher_identity_in_each_stage(self):
         for stage in ('empty', 'saved', 'returned'):

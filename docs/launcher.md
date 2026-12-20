@@ -172,9 +172,10 @@ Verified in the recorded runs (see the [validation record](launcher-validation.j
 | Calculator cold open | PASS — Home icon tap reaches the original invoker (adapter grant) → applauncherd → M booster. Boosted PID/exe (`applauncherd.bin`), app module mapping, same PID and X11 window ownership pass. The `ZERO_RGB` frame matches the pinned original Calculator. |
 | Calculator `2 + 3 = 5` and return | PASS — the `FIVE_RGB` pin matches and the edge swipe returns to the original Home frame. |
 | Calculator same-instance resume | PASS — after returning to Home, the Calculator icon tap starts a second original invoker which the snapshot `--single-instance` path lets the pinned single-instance plugin raise the existing window (`01000002`, same PID 480). The new invoker exits; its adapter grant is accepted only with the pinned executable digest. The final edge swipe returns to Home. |
-| Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions) still passes unchanged. |
-| Notes through the original chain | PARTIAL — boosted Notes (PID 493 in `run.Ou8nhs`) opens its original "Add your first note" screen and editor; after the editor tap the Maliit keyboard window (`00a00002`) is mapped (`map=2`), the probe types `Qemu` with real text responses and Backspace, the saved note is read back from the real Notes database (`51656D75`), the uppercase/lowercase/symbol/reopen keyboard pixel hashes match the pinned layouts, the popup band is clean, and the original launcher/Notes identity checks pass for every stage. |
-| Notes keyboard show/hide transitions | FAIL — the strict show/hide motion gate finds full-black frames in all four transitions of `run.Ou8nhs`: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s (direct baseline `run.8pLBxg`: 0 samples). The black frame is a whole-screen clear that appears right after the keyboard slide animation ends; after it the previous frame returns. Cause not yet identified. |
+| Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions, and the same Notes re-tap resume check) still passes unchanged (`run.1UwSGh`: `PASS: original keyboard, Notes, Calculator transitions and GPU`, motion `black_free=True`). |
+| Notes through the original chain | PARTIAL — boosted Notes (PID 492 in `run.MZkelD`, 493 in `run.Ou8nhs`) opens its original "Add your first note" screen and editor; after the editor tap the Maliit keyboard window (`00a00002`) is mapped (`map=2`), the probe types `Qemu` with real text responses and Backspace, the saved note is read back from the real Notes database (`51656D75`), the uppercase/lowercase/symbol/reopen keyboard pixel hashes match the pinned layouts, the popup band is clean, and the original launcher/Notes identity checks pass for every stage. |
+| Notes same-instance resume | PASS — after the keyboard probe returned to Home, re-tapping the Notes icon went through the original invoker → applauncherd → `--single-instance` chain: the same boosted Notes process (PID 492 in `run.MZkelD`) and the same X11 window (`00e00002`, `map=2`, 864×480) came back to the foreground, no second Notes process or window appeared, the saved text `51656D75` was still in the real Notes database, and the resume launcher state passed `validate_app_block` with a second adapter invoker event (invoker PID 4226, pinned exe digest). The probe then swiped back to Home for the Calculator run. The default direct path validates the same re-tap (PID 605, window `01000002` in `run.1UwSGh`). |
+| Notes keyboard show/hide transitions | FAIL — the strict show/hide motion gate finds full-black frames in all four transitions of `run.MZkelD`: show 18 samples / 0.27 s, hide-save 5 / 0.05 s, show-again 28 / 0.37 s, hide-cancel 5 / 0.06 s (direct baselines `run.8pLBxg`, `run.WFfsA7`: 0 samples). The black frame is a whole-screen clear that appears right after the Notes page-transition animation ends, before the cursor and keyboard appear; after it the previous frame returns. Cause not yet identified. |
 | Chinese launcher run | PASS — `run.O71Qat`: original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin in original mode; the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidates and commit work, the saved note reads back as 你好 from the real Notes database, the launcher identity blocks pass for every stage, and the original Home frame returns. |
 
 Still blocked in this draft:
@@ -207,9 +208,25 @@ What the current evidence shows about the show-path root cause:
   original local Blanco theme returns (title bar, Save, `+` icon) instead of
   the red placeholder fill caused by the broken remote theme pixmap path.
 - Why each keyboard transition then clears the whole screen to black for
-  0.06–0.39 s is not known yet. The IME server is identical in both modes and
+  0.05–0.39 s is not known yet. The IME server is identical in both modes and
   the X11 window geometry/map state of Notes, keyboard and the pid-0 overlay
   window matches the direct baseline at every observation.
+- A temporary compositor trace probe (LD_PRELOAD next to the matrices helper;
+  reverted after the experiment) interposed the non-virtual
+  `MCompositeManagerPrivate`/`MCompositeWindow`/`MTexturePixmapItem` entry
+  points and `glClear` frame starts of the original compositor. It found the
+  same compositor state sequence in the direct baseline and the original run
+  for every keyboard stage (`SETVISIBLE` toggles, unredirect/redirect,
+  `ENABLE_COMPOSITING`, overlay show/hide, end-of-animation, direct-FB
+  rendering): briefly after the editor tap both runs let the compositor hand
+  the screen to the full-screen window via direct FB rendering, and the page
+  transition then runs without any compositor scene frame. The black frame is
+  therefore not a compositor clear, overlay switch, display-off or animation
+  helper artefact. In the original run the editor appears without a cursor for
+  ~0.1 s, the whole screen goes black for ~0.3 s, the same frame returns and
+  the keyboard follows; the direct baseline shows the cursor immediately and
+  reaches the keyboard later. The remaining difference is in the application
+  / input-method timing inside that direct-rendered interval.
 
 A caution about earlier observations: a reduced probe harness that skipped the
 virtual orientation provider (so the screen stayed rotated and taps at the
