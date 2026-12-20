@@ -4,6 +4,8 @@
 
 Fresh Cocoa builds support [two-finger horizontal and vertical scrolling](trackpad.md) through the existing guest touch path. The [validation record](trackpad-validation.json) covers 547 executed host tests (six skipped), a clean native build, original application regression, system-routed Cocoa gesture probes, post-release guest inertia and user-confirmed physical trackpad behavior on this Mac. It does not establish input latency or other-device compatibility.
 
+An opt-in [Simplified Chinese session with Sogou Pinyin](chinese.md) now selects the original PR1.3 zh catalogs, MHei font and dual English/Pinyin keyboard layout. The [validation record](chinese-validation.json) covers the host tests, nineteen locked resource digests, Chinese Home/Notes rendering on the 480×864 surface, and a QMP touch `nihao` → `你好` candidate commit, real Notes save and read-only database check. It is a first stage; launch services, splash, the 480×854 canvas and service integration remain open.
+
 The [boot-chain input and GP register work](boot-chain.md) restores CONTROL_STATUS and preserves 109 original non-rootfs payloads in a private preparation path. An opt-in GP cache monitor and UART offset repair now advance the original cold loader to its absent ROM function table; full ROM/BB5 execution and secure boot remain blocked.
 
 
@@ -20,7 +22,7 @@ The research baseline was `621c7f7` (2026-09-05). These are recorded results fro
 | ARM64 host / ARM32 guest | Native QEMU, direct kernel boot, storage and framebuffer | Experimental N00 board, not complete OMAP3/N9 emulation |
 | Original Home | Mapped desktop, original resources, touch scrolling | Minimal rescue startup, not the full product boot/service graph |
 | Calculator | Launch, `2+3=5`, edge return and instance recovery | Does not establish arbitrary application compatibility |
-| Notes and Maliit | Text entry, deletion, symbol layout, in-guest save and keyboard reopen | Original UK English layout; no persistence across snapshot runs |
+| Notes and Maliit | Text entry, deletion, symbol layout, in-guest save and keyboard reopen; [Simplified Chinese Pinyin](chinese.md) `nihao` → `你好` with Sogou candidates | Original UK English and Simplified Chinese Pinyin layouts only; no persistence across snapshot runs |
 | Compositor | Stacking/pixmap fixes, animation intermediate frames, display handoff | Sampled zero black frames are not an FPS or universal no-flicker guarantee |
 | Statusbar | Original service and local clock/minute updates | Not real cellular, battery or device telemetry |
 | Cocoa lifecycle | Cancel/confirm window close and Quit menu, clean worker shutdown | Dock menu was not directly exercised in the recorded UI audit |
@@ -71,7 +73,7 @@ Native source builds now provide opt-in [SDK Ethernet networking](networking.md)
 - Complete EGL/GLES coverage, SGX emulation, and arbitrary ARMEL packages.
 - Full Upstart/Aegis/device services, cellular, camera, hardware audio routing, Wi-Fi/connection-manager integration, and accurate physical sensors.
 - General save/restore, machine reset and suspend/resume compatibility.
-- All applications, keyboard languages, rotations, accessibility, and long-running sessions.
+- All applications and keyboard languages beyond the validated UK English and Simplified Chinese Pinyin layouts, rotations, accessibility, and long-running sessions.
 - Splash composition with all handoff modes; splash remains disabled in the normal path.
 
 A legacy GPU diagnostic with animation/activity disabled has a known failed Calculator identity check and illegal calls in the research record. The normal combined usability configuration subsequently passed. Do not report the legacy failure as a pass or infer all modes are equivalent.

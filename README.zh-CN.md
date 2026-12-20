@@ -18,7 +18,13 @@ Harmattan QEMU 将 Nokia 的实验性 N00 板级支持移植到 QEMU 9.1.3，并
 | --- | --- | --- |
 | ![在 QEMU 中运行的原版 Harmattan Home](docs/screenshots/home.png) | ![原版 Calculator 计算 2 加 3 后显示结果 5](docs/screenshots/calculator.png) | ![原版 Notes 使用 Maliit 键盘输入 Qemu](docs/screenshots/notes-keyboard.png) |
 
+| 简体中文 Home | Notes 中的搜狗拼音候选 |
+| --- | --- |
+| ![显示简体中文标签的原版 Harmattan Home](docs/screenshots/chinese-home.png) | ![Notes 中在原版搜狗拼音布局输入 nihao 并显示「你好」候选](docs/screenshots/chinese-pinyin.png) |
+
 2026-09-05，在 Apple Silicon 上使用公开移植版本的干净构建采集。图片为无窗口客体运行中直接导出的 QMP 截图，保留原始字节；Notes 文字是诊断输入。[采集说明](docs/screenshots/README.zh-CN.md)记录环境、来源和原界面署名。静态画面不能展示动画流畅度或 macOS 窗口交互。
+
+中文截图来自 2026-12-20 可选[简体中文与搜狗拼音](docs/chinese.zh-CN.md)诊断；「你好」是经原版 Maliit 键盘输入的测试文字，默认会话仍为英国英语。
 
 ## 仓库内容
 
@@ -27,6 +33,7 @@ Harmattan QEMU 将 Nokia 的实验性 N00 板级支持移植到 QEMU 9.1.3，并
 - Cocoa 显示、旋转、输入活动声明和异步退出支持。
 - 显式 Linux OSMesa 渲染与 Godot 原生前端，用于一次性离线会话。
 - 面向原版合成器、方向、键盘及显示交接的客体兼容辅助代码。
+- 可选的[简体中文会话](docs/chinese.zh-CN.md)，使用原版 MHei 字体、PR1.3 翻译及搜狗拼音布局。
 - 主机测试及有明确失败检查的客体诊断。
 
 研究基线已验证原版 Home 滚动、Calculator 运算及边缘返回、Maliit 键盘在 Notes 中输入、状态栏时间更新和部分应用切换采样。请先阅读[状态与证据边界](docs/status.zh-CN.md)，这些结果不代表所有应用均兼容。

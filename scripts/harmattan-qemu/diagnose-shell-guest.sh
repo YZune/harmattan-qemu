@@ -51,6 +51,14 @@ case ${N00_UI_KEYBOARD:-0} in
         ;;
     *) echo 'Invalid input method mode' >&2; exit 2 ;;
 esac
+case ${N00_UI_CHINESE:-0} in
+    0) ;;
+    1)
+        user_env="$user_env LANG=zh_CN LC_ALL=zh_CN"
+        . /tmp/n00-ui-helpers/chinese-guest.sh
+        ;;
+    *) echo 'Invalid Chinese mode' >&2; exit 2 ;;
+esac
 ulimit -l unlimited
 
 mount_original_media() {
@@ -384,6 +392,7 @@ case ${1:-} in
         Xorg :9 -config /etc/X11/xorg.conf -noreset -br >/tmp/n00-shell-Xorg.log 2>&1 &
         wait_sockets 12 /var/run/dbus/system_bus_socket /tmp/n00-shell-session-bus /tmp/.X11-unix/X9 || true
         ls -l /var/run/dbus/system_bus_socket /tmp/n00-shell-session-bus /tmp/.X11-unix/X9
+        if [ "${N00_UI_CHINESE:-0}" = 1 ]; then start_chinese_session; fi
         if [ -n "${N00_UI_AUDIO_SERVER:-}" ] || [ "${N00_UI_MEDIA_LIBRARY:-0}" = 1 ]; then mount_original_media; fi
         if [ -n "${N00_UI_AUDIO_SERVER:-}" ]; then start_audio_policy; fi
         if [ "${N00_UI_STARTUP_GUARD:-0}" = 1 ]; then
@@ -506,6 +515,14 @@ case ${1:-} in
         ;;
     keyboard-cpu)
         perl -e 'for $f ("/proc/stat", "/proc/uptime", glob("/proc/[0-9]*/stat")) { if (open(my $h, "<", $f)) { print "$f ", scalar(<$h>); close $h; } }'
+        ;;
+    chinese-state)
+        test "${N00_UI_CHINESE:-0}" = 1
+        report_chinese_state
+        ;;
+    chinese-wait-notes)
+        test "${N00_UI_CHINESE:-0}" = 1
+        wait_chinese_notes
         ;;
     home|home-start)
         # Same no-weather/raster choices as the established hybrid UI path.

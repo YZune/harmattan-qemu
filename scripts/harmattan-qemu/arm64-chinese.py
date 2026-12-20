@@ -1,0 +1,356 @@
+"""PR1.3 Simplified Chinese session, original fonts and Sogou Pinyin checks.
+
+The resource digests and GConf selection match harmattan-native's
+WITH_CHINESE build.  Everything here runs against a disposable QEMU guest;
+the pixel pins are re-captured for this 480x864 QEMU display path and are not
+copied from the 6T reference.
+"""
+import hashlib
+import importlib.util
+import json
+import re
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+KEYBOARD_SPEC = importlib.util.spec_from_file_location('keyboard_for_chinese', SCRIPTS/'arm64-keyboard.py')
+keyboard = importlib.util.module_from_spec(KEYBOARD_SPEC)
+KEYBOARD_SPEC.loader.exec_module(keyboard)
+
+# The first six entries are the files locked by harmattan-native's CHINESE
+# table.  The remaining entries are the PR1.3 Simplified Chinese catalogs and
+# the native Pinyin layout definition also included by its --chinese build.
+RESOURCES = {
+    'usr/lib/meego-imengines/drivers/words/libmeegosogou.so':
+        'f15332eab15490b2daf40d68795dc09c91e40f599564b891eb4cabe3e95b82b5',
+    'usr/share/fonts/nokia/MHei18030C5.ttf':
+        '5514cb7f3c8b88419eca1a3de78aa06a07234182fd6705e622e8403967764fb5',
+    'usr/share/l10n/meegotouch/essentials_zh.qm':
+        '6ceef9970a0eef11b3686edfbfaafc3c19ffb279790a7a4eee8d48108af8bbf5',
+    'usr/share/l10n/meegotouch/home_zh.qm':
+        '1de605ab0ede20a6de491294feb2dd82ac0d72fd71f5d76a4da8eb81de4e298a',
+    'usr/share/l10n/meegotouch/notes_zh.qm':
+        'd0868888660f51343e178cb89f72f119894011bff533a29d12efc96d42e577bc',
+    'usr/share/l10n/meegotouch/calendar_zh.qm':
+        '30b03b91df702c7ffa6a1aaaf5a6c99571d4e4b809870451660556d342b7b92a',
+    'usr/share/l10n/meegotouch/common_zh.qm':
+        '5ce36a3929e6a4c1c62f4ee109721e9c3be1299dd31ac97792852ffac53c31e1',
+    'usr/share/l10n/meegotouch/clock_zh.qm':
+        '65d4f8e3c5a398e01bae1afc86dd9aa51cfe99469f7f61952812f076b24cf606',
+    'usr/share/l10n/meegotouch/date-time_zh.qm':
+        '5488c03d19acaa4077d3655d917a2a8bd9970888e6c96d1546383c7bded8788b',
+    'usr/share/l10n/meegotouch/region_zh.qm':
+        'faab3380703c92a5e419cb133ea121351745c3f8dbe598dfa844c9958e498a66',
+    'usr/share/l10n/meegotouch/synchronization_zh.qm':
+        '3013dc80a9e9838f2c6bae5ec565ae185e33b6f48da923174fb7afc1ca4df7d2',
+    'usr/share/l10n/meegotouch/theme_zh.qm':
+        'd2e509227189b807484394d1f71083e65603f7d6a2743df57cf24f29fa97ef3a',
+    'usr/share/l10n/meegotouch/virtual-keyboard_zh.qm':
+        '74b72382973db3abc2de8fff32eb42ca671152201ce78d356b329ac139f6ac7f',
+    'usr/share/l10n/meegotouch/chinese-input_zh.qm':
+        'd4b070ae15d6cc562f7ccd8b2ffa8642043698458605130cadf696d5a407435d',
+    'usr/share/l10n/meegotouch/text-input-settings_zh.qm':
+        '1efef719aeb23c7e05c751362b54b01f0dbf09f8509c0cdfa9ea38eafc32aba7',
+    'usr/share/l10n/meegotouch/notification_zh.qm':
+        'c98e9d850c7619ef1aada64f17d7cf5cfe12ebb04e999f19ae73f7e89ce60e5c',
+    'usr/share/l10n/meegotouch/status_zh.qm':
+        'fb82c225e8bc443aa1a006fac1c9775a1f976c507b40b03809a78d4bffd326c7',
+    'usr/share/l10n/meegotouch/volume_zh.qm':
+        '3272a671de7df894869f4863dae59822378bdb5d625fc709f41bf64aeb2c216c',
+    'usr/share/meegotouch/virtual-keyboard/layouts/zh_cn_pinyin.xml':
+        'd6e07597c897926006636a838d0d5ab339758ddd4c4e6d6a3ce8116cf73cf77d',
+}
+LAYOUTS = '[libmeego-keyboard.so,en_gb.xml,libmeego-keyboard.so,zh_cn_pinyin.xml]'
+GCONF = {
+    '/meegotouch/i18n/language': 'zh',
+    '/meegotouch/i18n/lc_time': 'zh_CN',
+    '/meegotouch/i18n/region': 'zh_CN',
+    '/meegotouch/i18n/lc_numeric': 'zh_CN',
+    '/meegotouch/i18n/lc_monetary': 'zh_CN',
+    '/meegotouch/i18n/lc_collate': 'zh_CN',
+    '/meegotouch/i18n/lc_timeformat24h': '24',
+    '/meegotouch/inputmethods/onscreen/enabled': LAYOUTS,
+}
+ENV_PROCESSES = ('meegotouchhome', 'mcompositor', 'mthemedaemon', 'sysuid', 'meego-im-uiserver')
+PINYIN_TEXT = '你好'
+PINYIN_HEX = PINYIN_TEXT.encode().hex().upper()
+STAGES = ('notes', 'layout_en', 'layout_zh', 'candidates', 'committed', 'saved', 'returned')
+
+# QEMU portrait 480x864 touch positions.  Keys share the geometry of the
+# English keyboard in the same 480-pixel-wide window: n, i, h, a, o spells
+# "nihao".  The first candidate sits in the Pinyin word ribbon above the keys.
+PINYIN_KEYS = ((335, 739), (359, 591), (287, 663), (47, 663), (407, 591))
+CANDIDATE_TAP = (46, 507)
+NOTES_TILE_TAP = (70, 827)
+SAVE_TAP = (384, 70)
+
+# Stable portrait regions (left, top, right, bottom) used for pixel evidence.
+REGIONS = {
+    'home': (0, 100, 480, 840),
+    'notes_toolbar': (0, 36, 480, 110),
+    'keyboard_en': (0, 550, 480, 864),
+    'keyboard_zh': (0, 458, 480, 864),
+    'candidate_strip': (0, 458, 480, 548),
+    # Exclude the blinking caret at the right edge of the pinyin and committed
+    # text.  These rows cover the complete composed text plus its underline.
+    'typed_text': (0, 165, 81, 235),
+    'committed_text': (0, 165, 69, 235),
+    'saved_note': (0, 36, 480, 180),
+}
+# Filled from the reviewed QEMU Chinese run.  Absent keys are only described
+# while the first capture is being reviewed, never accepted as a pass.
+EXPECTED = {
+    ('notes', 'home'): '6d3ec505e62a3bf50d48192c94837ff1d6f763c5609e110c16e338cb2bb4c107',
+    ('notes', 'notes_toolbar'): 'b0835e70fcbcc3982e0c2af100ad40e479d41db266a0cc9303122cd514f75570',
+    ('layout_zh', 'keyboard_zh'): '28b5ebe47ddd837346291a7ce961529a155e77c8b7d6bbbdbd29f51822792936',
+    ('candidates', 'candidate_strip'): '556ccfbc305c42cc7d84845a2c83c21b39eb31fad3852e32f1f5283e787c6be3',
+    ('candidates', 'typed_text'): 'd90d997e0aa8eb6a7407ddd88adb71b163612f2cad8dfcd12953e46038982f9f',
+    ('committed', 'candidate_strip'): 'f90143d35328d1f0b48a90a57eca093e9da4d0c59aef0daf67a6e21e2cea4f7e',
+    ('committed', 'committed_text'): '36c4ceff967b1824f77ad5632273a7bd1d1d85da7dad90a3c68f38923fd6c1c5',
+    ('saved', 'saved_note'): '666d155a99fc7164d724184017e43ae098de0b6381039af7453929288257a397',
+}
+# Stable Home label/icon region (no status bar clock), pinned by the same run.
+HOME_SHA = '6aa6415ec01fd25b4e5785448cd963a2dd9234a336b3e8a0780a27518bf0f1dc'
+
+# English layout on the same 480x864 keyboard was pinned by the existing
+# arm64-keyboard regression; the first Pinyin frame must start from it.
+ENGLISH_LAYOUT_SHA = keyboard.LAYOUT_RGB['editor']
+
+
+def prepare():
+    data = (SCRIPTS / 'chinese-guest.sh').read_bytes()
+    return {'chinese-guest.sh': data}, {
+        'helper_sha256': hashlib.sha256(data).hexdigest(),
+        'resource_sha256': dict(RESOURCES),
+        'layout_config': LAYOUTS,
+        'pinyin_text': PINYIN_TEXT,
+    }
+
+
+def _block(data, begin, end, flags=re.S):
+    matches = re.findall(begin + rb'\n(.*?)\n' + end, data, flags)
+    if len(matches) != 1:
+        raise ValueError('missing or ambiguous Chinese evidence')
+    return matches[0]
+
+
+def _unique(pattern, data, flags=re.M):
+    matches = re.findall(pattern, data, flags)
+    if len(matches) != 1:
+        raise ValueError('missing or ambiguous Chinese evidence')
+    return matches[0]
+
+
+def validate_state(data, *, expected_ime_pid=None, require_notes=False):
+    """Check the original locale, resources, font, environment and Sogou map."""
+    data = data.replace(b'\r', b'')
+    block = _block(data, rb'N00_CHINESE_STATE_BEGIN', rb'N00_CHINESE_STATE_END')
+
+    gconf = _block(block, rb'N00_CHINESE_GCONF_BEGIN', rb'N00_CHINESE_GCONF_END')
+    values = {}
+    for line in gconf.decode('utf-8', 'replace').splitlines():
+        if '=' not in line:
+            raise ValueError('invalid Chinese GConf entry')
+        key, value = line.split('=', 1)
+        values[key] = value
+    if values != GCONF:
+        raise ValueError('Chinese GConf selection differs: %r' % (values,))
+
+    locale = _block(block, rb'N00_CHINESE_LOCALE_BEGIN', rb'N00_CHINESE_LOCALE_END')
+    lines = locale.decode('utf-8', 'replace').splitlines()
+    if 'LANG=zh_CN' not in lines or 'LC_ALL=zh_CN' not in lines:
+        raise ValueError('Chinese user locale was not applied')
+    if any('Cannot set' in line for line in lines):
+        raise ValueError('Chinese locale is not installed in the guest')
+    available = _block(block, rb'N00_CHINESE_LOCALES_BEGIN', rb'N00_CHINESE_LOCALES_END')
+    if 'zh_CN' not in available.decode('utf-8', 'replace').split():
+        raise ValueError('zh_CN is absent from the guest locale archive')
+
+    resources = _block(block, rb'N00_CHINESE_RESOURCE_BEGIN', rb'N00_CHINESE_RESOURCE_END')
+    found = {}
+    for line in resources.decode().splitlines():
+        match = re.fullmatch(r'N00_CHINESE_RESOURCE (\S+) ([a-f0-9]{64})', line)
+        if not match:
+            raise ValueError('invalid Chinese resource line')
+        found[match.group(1)] = match.group(2)
+    if b'N00_CHINESE_RESOURCE_MISSING' in block or found != RESOURCES:
+        raise ValueError('original Chinese resources were replaced or are incomplete')
+
+    env = _block(block, rb'N00_CHINESE_ENV_BEGIN', rb'N00_CHINESE_ENV_END')
+    processes = {}
+    for line in env.decode().splitlines():
+        match = re.fullmatch(r'N00_CHINESE_ENV (\S+) pid=(\d+) (LANG=\S*) (LC_ALL=\S*)', line)
+        if not match:
+            raise ValueError('invalid Chinese process environment line')
+        processes.setdefault(match.group(1), []).append(
+            (int(match.group(2)), match.group(3), match.group(4)))
+    required = list(ENV_PROCESSES) + (['notes'] if require_notes else [])
+    for name in required:
+        if not processes.get(name):
+            raise ValueError('missing Chinese process environment for ' + name)
+    for name, rows in processes.items():
+        for pid, lang, lc_all in rows:
+            if lang != 'LANG=zh_CN' or lc_all != 'LC_ALL=zh_CN':
+                raise ValueError(f'{name} pid {pid} kept a non-Chinese locale')
+
+    font = _block(block, rb'N00_CHINESE_FONT_BEGIN', rb'N00_CHINESE_FONT_END').decode('utf-8', 'replace')
+    font_lines = [line for line in font.splitlines() if line.strip()]
+    matched = [line for line in font_lines
+               if 'MHeiGB18030C' in line or 'MHei18030C5.ttf' in line]
+    if not matched:
+        raise ValueError('fontconfig could not address the original Chinese font')
+
+    engine = _block(block, rb'N00_CHINESE_ENGINE_BEGIN', rb'N00_CHINESE_ENGINE_END')
+    ime = _unique(rb'^N00_CHINESE_IME_PID (\d+)$', engine)
+    mapped = _unique(rb'^N00_CHINESE_SOGOU_MAPPED ([01])$', engine)
+    if mapped != b'1':
+        raise ValueError('Sogou engine was not mapped in the original Maliit process')
+    if expected_ime_pid is not None and int(ime) != expected_ime_pid:
+        raise ValueError('Sogou mapping is not in the original input method process')
+    return {'gconf': values, 'locale': [line for line in lines if line.startswith(('LANG=', 'LC_ALL='))],
+            'resources': len(found), 'processes': {name: [row[0] for row in rows]
+                                                   for name, rows in processes.items()},
+            'font': matched[0], 'ime_pid': int(ime), 'sogou_mapped': True}
+
+
+def region_sha(raw_frame, region):
+    left, top, right, bottom = REGIONS[region]
+    return hashlib.sha256(keyboard.portrait_crop(raw_frame, (left, top, right, bottom))).hexdigest()
+
+
+def describe_frames(frames):
+    return {stage: {region: region_sha(frame, region) for region in REGIONS}
+            for stage, frame in frames.items()}
+
+
+def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=True):
+    """Validate the real Notes/Pinyin stages, saved text and QEMU pixels."""
+    data = data.replace(b'\r', b'')
+    blocks = re.findall(rb'^N00_KEYBOARD_BEGIN_(\w+)\n(.*?)\nN00_KEYBOARD_DONE_\1$', data, re.M | re.S)
+    if tuple(stage.decode() for stage, _ in blocks) != STAGES:
+        raise ValueError('missing or reordered Chinese keyboard observations')
+    notes_pid = None
+    for stage, block in blocks:
+        if _unique(rb'^N00_KEYBOARD_EXIT_' + stage + rb'_(\d+)$', block) != b'0':
+            raise ValueError('Chinese Notes inspector failed: ' + stage.decode())
+        pid = _unique(rb'^N00_NOTES_PID ([1-9]\d*)$', block)
+        process = _unique(rb'^Name:\s*notes\nState:\s*([RSD])[^\n]*\nTgid:\s*(\d+)\nPid:\s*(\d+)\nPPid:[^\n]*\nTracerPid:\s*0\nUid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\n', block)
+        if process[1:3] != (pid, pid) or process[3:] != (b'29999',) * 4:
+            raise ValueError('Notes identity or UID changed in Chinese run')
+        for path in (b'/usr/bin/notes', b'/proc/' + pid + b'/exe'):
+            if _unique(rb'^([a-f0-9]{32})  ' + re.escape(path) + rb'$', block).decode() != keyboard.NOTES_MD5:
+                raise ValueError('Notes executable was replaced')
+        if notes_pid is not None and pid != notes_pid:
+            raise ValueError('Notes did not keep one instance in Chinese run')
+        notes_pid = pid
+        if b'QT_IM_MODULE=MInputContext\n' not in block or b'N00_NOTES_INPUT_CONTEXT_MAPPED\n' not in block:
+            raise ValueError('Notes input context missing in Chinese run')
+        expected = [PINYIN_HEX.encode()] if stage in (b'saved', b'returned') else []
+        rows = re.findall(rb'^N00_NOTES_TEXT_HEX ([A-F0-9]*)$', block, re.M)
+        if rows != expected or int(_unique(rb'^N00_NOTES_COUNT (\d+)$', block)) != len(expected):
+            raise ValueError('Chinese Notes database contents are wrong at ' + stage.decode())
+        active = _unique(rb'^N00_X11_ACTIVE id=([a-f0-9]{8})$', block)
+        if stage == b'returned':
+            if active.decode() != home['home_window']:
+                raise ValueError('Chinese Pinyin workflow did not return to Home')
+        elif not re.search(rb'^N00_X11_WINDOW id=' + active + rb' map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=6e6f746573004e6f74657300$', block, re.M):
+            raise ValueError('original Notes window is not focused in Chinese run')
+    if set(frames) != set(STAGES):
+        raise ValueError('incomplete Chinese Pinyin frames')
+
+    described = describe_frames(frames)
+    if require_pixels:
+        for (stage, region), expected in EXPECTED.items():
+            if described[stage][region] != expected:
+                raise ValueError('Chinese pixel pin differs: %s/%s' % (stage, region))
+    if region_sha(frames['layout_en'], 'keyboard_en') != ENGLISH_LAYOUT_SHA:
+        raise ValueError('Chinese session did not start from the original English layout')
+    if region_sha(frames['layout_zh'], 'keyboard_zh') == region_sha(frames['layout_en'], 'keyboard_en'):
+        raise ValueError('Pinyin swipe did not change the keyboard layout')
+    if region_sha(frames['candidates'], 'candidate_strip') == region_sha(frames['layout_zh'], 'candidate_strip'):
+        raise ValueError('typing pinyin produced no candidate strip')
+    if region_sha(frames['committed'], 'candidate_strip') == region_sha(frames['candidates'], 'candidate_strip'):
+        raise ValueError('selecting a candidate did not clear the Pinyin list')
+    return {'notes_pid': int(notes_pid), 'saved_text': PINYIN_TEXT,
+            'database_read_only': True, 'same_instance': True,
+            'stages': list(STAGES), 'pixel_pins': len(EXPECTED),
+            'frames': described}
+
+
+def run_probe(qmp, serial, wait_line, capture, display, rotation, out, drain):
+    """Drive the original Notes/Maliit touch path through a pinyin commit."""
+    if rotation != 270:
+        raise ValueError('Pinyin probe requires upright portrait')
+
+    def command(text, marker):
+        serial.sendall((text + f"; printf '\\n{marker}\\n'\n").encode())
+        wait_line(marker.encode())
+
+    def wait(seconds):
+        drain(seconds)
+
+    def pointer(x, y, down):
+        qmp.call('input-send-event', {'events': [
+            {'type': 'abs', 'data': {'axis': 'x', 'value': round(x * 32767 / 479)}},
+            {'type': 'abs', 'data': {'axis': 'y', 'value': round(y * 32767 / 863)}},
+            {'type': 'btn', 'data': {'button': 'left', 'down': down}}]})
+
+    def tap(x, y):
+        pointer(x, y, True); wait(.12); pointer(x, y, False); wait(.28)
+
+    def swipe(x, y, dx, dy, steps=13, delay=.021):
+        pointer(x, y, True); wait(.03)
+        for step in range(1, steps + 1):
+            wait(delay)
+            pointer(round(x + dx * step / steps), round(y + dy * step / steps), True)
+        pointer(x + dx, y + dy, False); wait(.4)
+
+    def observe(stage, delay=1.5):
+        wait(delay)
+        command("printf '\\nN00_KEYBOARD_BEGIN_%s\\n'; sh /tmp/n00-shell-guest.sh keyboard-inspect; "
+                "printf '\\nN00_KEYBOARD_EXIT_%s_%%s\\n' $?" % (stage, stage),
+                f'N00_KEYBOARD_DONE_{stage}')
+        capture('pinyin-' + stage)
+        print('PINYIN: ' + stage, flush=True)
+
+    command('sh /tmp/n00-shell-guest.sh keyboard-prepare', 'N00_KEYBOARD_PREPARED')
+    # The real, partially visible Notes icon at Home's bottom edge.
+    tap(*NOTES_TILE_TAP)
+    command('sh /tmp/n00-shell-guest.sh chinese-wait-notes', 'N00_CHINESE_NOTES_WAIT_DONE')
+    wait(7)
+    observe('notes')
+    # Tap the empty note body to raise the original keyboard. The English
+    # layout remains the first enabled entry until the horizontal swipe.
+    tap(240, 827)
+    wait(6)
+    observe('layout_en')
+    swipe(473, 663, -440, 0)
+    wait(3)
+    observe('layout_zh')
+    for x, y in PINYIN_KEYS:
+        tap(x, y)
+        wait(.45)
+    wait(2)
+    observe('candidates')
+    tap(*CANDIDATE_TAP)
+    wait(2.5)
+    observe('committed')
+    tap(*SAVE_TAP)
+    wait(4)
+    observe('saved')
+    # Right-edge inward swipe returns from Notes to the original Home.
+    pointer(0, 420, True)
+    for index in range(1, 21):
+        wait(.05)
+        pointer(index * 21, 420, True)
+    pointer(420, 420, False)
+    wait(5)
+    observe('returned')
+    command('sh /tmp/n00-shell-guest.sh chinese-state', 'N00_CHINESE_STATE_DONE')
+    frames = {stage: display.native_ppm((out / ('pinyin-' + stage + '.ppm')).read_bytes(), rotation)
+              for stage in STAGES}
+    described = describe_frames(frames)
+    (out / 'chinese-frames.json').write_text(json.dumps(described, indent=2) + '\n')
+    return {'scope': 'QMP touch -> original MTEV/Maliit/Sogou -> real Notes save; '
+                     'pixel pins are QEMU 480x864 references, not 6T timing or FPS',
+            'keys': 'nihao', 'candidate': PINYIN_TEXT, 'stages': list(STAGES),
+            'frame_sha256': described}

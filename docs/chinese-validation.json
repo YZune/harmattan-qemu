@@ -1,0 +1,226 @@
+{
+  "date": "2026-12-20",
+  "base_commit": "b9a2aa33c665e4fc5faecea94f6943a8e4a61769",
+  "scope": "First Chinese-input stage: PR1.3 Simplified Chinese locale, original MHei font and Sogou Pinyin in the existing 480x864 QEMU guest path, with host validators and a bounded original Notes/Maliit workflow. No QEMU or DGLES source changed; later launch-service, splash, 480x854 and service work is out of scope.",
+  "host": {
+    "os": "macOS 27.2.1 (26B131)",
+    "architecture": "arm64",
+    "cpu": "Apple M5 Max",
+    "python": "3.12.16",
+    "compiler": "Apple clang 21.0.0 (clang-2100.4.1.1)"
+  },
+  "source_sha256": {
+    "scripts/harmattan-qemu/chinese-guest.sh": "dff0d3e551a680320930410aa8457c489d19c14b6fb04ce8da80839e5d3a0188",
+    "scripts/harmattan-qemu/arm64-chinese.py": "7b66823a1fd58a8e754e4c65d8035f483e86c77b3c083bc357d83a9d4fa0c70d",
+    "scripts/harmattan-qemu/diagnose-shell-guest.sh": "3cd4aafdf1a73749531efeaf65341f452b0ce50c90ec7e8f809e3148916d3873",
+    "scripts/harmattan-qemu/diagnose-arm64-shell.py": "c8d2498d670c4925866b653bcb7d9a26fd15d50529fdd790bdb03110b496c9e5",
+    "scripts/harmattan-qemu/run-arm64-ui.sh": "e6b57e50d7b0103fe5a1582a1645ad1c0fe5d38876225dfb953ee5ef6377d574",
+    "scripts/harmattan-qemu/tests/test_arm64_chinese.py": "7472f72999b6a5c96cc83571f1b33390f49be258446b03fbd5182d625764eb54",
+    "scripts/check-public-tree.py": "65c4f970f04f8305bfcd918b240749aa869970efb66be8e1d08ec85d2e95de2d"
+  },
+  "guest": {
+    "kernel_sha256": "4eade6a330b7e01d6dafe8cf22ad5b3c5024c09776036f5329604c03b302546e",
+    "source": "User-supplied prepared PR1.3 userspace from the pinned original SDK/PR1.3 inputs; no guest source is distributed.",
+    "rootfs": "prepared pr1.3-rootfs-qemu-rescue.ext4 (same original PR1.3 root filesystem used by the surrounding regression)",
+    "storage": "Independent disposable snapshot; no user profile",
+    "rotation": 270,
+    "surface_size": [
+      480,
+      864
+    ],
+    "network": "off",
+    "audio": "off",
+    "locked_resources": 19,
+    "native_locked_resources": 6
+  },
+  "qemu": {
+    "version": "9.1.3",
+    "sha256": "e91b31dd54a717388148e796503ff6d0327ae1ba5a9f67bd978d7502166fac17",
+    "build": "Existing Cocoa-interaction build from the surrounding regression; no QEMU or DGLES source changed in this stage.",
+    "fresh_clean_build": false
+  },
+  "checks": {
+    "host_tests": {
+      "status": "PASS",
+      "command": "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
+      "environment": "Python 3.12.16 with Pillow 13.0.0 available; PATH excludes the ARM cross compiler so host clang/framework probes resolve.",
+      "tests_run": 575,
+      "skipped": 6,
+      "failures": 0,
+      "errors": 0,
+      "new_chinese_validator_tests": 12,
+      "scope": "Includes 12 new Chinese tests: GConf language/layout, locale and process environment, 19 resource digests, font fallback, Sogou PID ownership, saved UTF-8 text, stage identity and pixel pins. The six skips are Linux/Godot platform-gated tests."
+    },
+    "chinese_headless_diagnostic": {
+      "status": "PASS",
+      "command": "HARMATTAN_UI_CHINESE=on sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic",
+      "run": "run.QN5s1k/ui",
+      "total_wall_seconds": 80.529,
+      "phases": {
+        "bootstrap": 0,
+        "theme": 0,
+        "compositor": 0,
+        "home": 0,
+        "settled": 0,
+        "final": 0
+      },
+      "gconf": {
+        "/meegotouch/i18n/language": "zh",
+        "/meegotouch/i18n/lc_time": "zh_CN",
+        "/meegotouch/i18n/region": "zh_CN",
+        "/meegotouch/i18n/lc_numeric": "zh_CN",
+        "/meegotouch/i18n/lc_monetary": "zh_CN",
+        "/meegotouch/i18n/lc_collate": "zh_CN",
+        "/meegotouch/i18n/lc_timeformat24h": "24",
+        "/meegotouch/inputmethods/onscreen/enabled": "[libmeego-keyboard.so,en_gb.xml,libmeego-keyboard.so,zh_cn_pinyin.xml]"
+      },
+      "locale": [
+        "LANG=zh_CN",
+        "LC_ALL=zh_CN"
+      ],
+      "processes": {
+        "meegotouchhome": [
+          333
+        ],
+        "mcompositor": [
+          277
+        ],
+        "mthemedaemon": [
+          249
+        ],
+        "sysuid": [
+          287
+        ],
+        "meego-im-uiserver": [
+          405
+        ],
+        "notes": [
+          637
+        ]
+      },
+      "resources_verified": 19,
+      "fontconfig": "MHeiGB18030C-Medium listed for :lang=zh; default sans-serif remains Nokia Pure Text",
+      "sogou": {
+        "mapped": true,
+        "ime_pid": 405,
+        "library": "/usr/lib/meego-imengines/drivers/words/libmeegosogou.so"
+      },
+      "notes": {
+        "pid": 637,
+        "same_instance": true,
+        "saved_text": "你好",
+        "saved_utf8_hex": "E4BDA0E5A5BD",
+        "database_read_only": true,
+        "pixel_pins": 8
+      },
+      "stages": [
+        "notes",
+        "layout_en",
+        "layout_zh",
+        "candidates",
+        "committed",
+        "saved",
+        "returned"
+      ],
+      "home_sha256": "6aa6415ec01fd25b4e5785448cd963a2dd9234a336b3e8a0780a27518bf0f1dc",
+      "home_frames": {
+        "content_equal": true,
+        "statusbar_changed_pixels": 468,
+        "statusbar_dynamic": true,
+        "statusbar_region": "left 72 pixels of native 864x480 Home"
+      },
+      "pixel_pins": {
+        "notes/home": "6d3ec505e62a3bf50d48192c94837ff1d6f763c5609e110c16e338cb2bb4c107",
+        "notes/notes_toolbar": "b0835e70fcbcc3982e0c2af100ad40e479d41db266a0cc9303122cd514f75570",
+        "layout_zh/keyboard_zh": "28b5ebe47ddd837346291a7ce961529a155e77c8b7d6bbbdbd29f51822792936",
+        "candidates/candidate_strip": "556ccfbc305c42cc7d84845a2c83c21b39eb31fad3852e32f1f5283e787c6be3",
+        "candidates/typed_text": "d90d997e0aa8eb6a7407ddd88adb71b163612f2cad8dfcd12953e46038982f9f",
+        "committed/candidate_strip": "f90143d35328d1f0b48a90a57eca093e9da4d0c59aef0daf67a6e21e2cea4f7e",
+        "committed/committed_text": "36c4ceff967b1824f77ad5632273a7bd1d1d85da7dad90a3c68f38923fd6c1c5",
+        "saved/saved_note": "666d155a99fc7164d724184017e43ae098de0b6381039af7453929288257a397"
+      },
+      "evidence": [
+        "ui/chinese-result.json",
+        "ui/chinese-frames.json",
+        "ui/pinyin-notes.png",
+        "ui/pinyin-layout_en.png",
+        "ui/pinyin-layout_zh.png",
+        "ui/pinyin-candidates.png",
+        "ui/pinyin-committed.png",
+        "ui/pinyin-saved.png",
+        "ui/pinyin-returned.png",
+        "ui/serial.log"
+      ],
+      "scope": "QMP touch -> original MXT/Xorg/mtev/Maliit -> original Sogou candidates -> real Notes save. Pixel pins are QEMU 480x864 references, not 6T timing or FPS.",
+      "repeat": {
+        "status": "PASS",
+        "run": "run.WZzIaB/ui",
+        "total_wall_seconds": 83.079,
+        "ime_pid": 409,
+        "notes_pid": 644,
+        "pixel_pins_identical": true
+      },
+      "accepted_runs": 2
+    },
+    "chinese_interactive_readiness": {
+      "status": "PASS",
+      "command": "HARMATTAN_UI_CHINESE=on HARMATTAN_UI_LOCKSCREEN=off sh scripts/harmattan-qemu/run-arm64-ui.sh --startup-headless-diagnostic",
+      "run": "run.6HAEB8/ui",
+      "startup_wall_seconds": 29.498,
+      "phases": {
+        "bootstrap": 0,
+        "theme": 0,
+        "compositor": 0,
+        "home": 0,
+        "settled": 0,
+        "final": 0
+      },
+      "input_method": {
+        "pid": 413,
+        "reports": 4
+      },
+      "chinese_enabled": true,
+      "home_sha256_matches": true,
+      "scope": "Bounded interactive/readiness branch with --chinese (no Cocoa window and no Pinyin probe); reached the same Chinese Home pixel pin."
+    },
+    "source_checks": {
+      "status": "PASS",
+      "commands": [
+        "git ls-files '*.sh' | while IFS= read -r script; do sh -n \"$script\" || exit 1; done",
+        "python3 -m py_compile scripts/harmattan-qemu/arm64-chinese.py scripts/harmattan-qemu/diagnose-arm64-shell.py scripts/harmattan-qemu/tests/test_arm64_chinese.py scripts/check-public-tree.py",
+        "git diff --check",
+        "python3 scripts/check-public-tree.py"
+      ],
+      "publication_files_checked": 410,
+      "publication_errors": 0
+    },
+    "clean_build": {
+      "status": "NOT_RUN",
+      "reason": "This stage changes only guest setup, host validators, tests and documentation. No maintained QEMU, DGLES, native Cocoa or guest-helper source changed; the existing Cocoa-interaction binary from the surrounding regression was used."
+    },
+    "english_startup_regression": {
+      "status": "PASS",
+      "command": "HARMATTAN_UI_LOCKSCREEN=off sh scripts/harmattan-qemu/run-arm64-ui.sh --startup-headless-diagnostic",
+      "run": "run.y8P6ux/ui",
+      "scope": "Default English session through the unchanged readiness branch with the new optional Chinese paths disabled; confirms the opt-in change did not disturb baseline startup."
+    }
+  },
+  "not_tested": [
+    "Cocoa interactive window with the Chinese session (only the bounded interactive readiness branch and the headless Pinyin diagnostic were run).",
+    "Persistent profiles across boots, Linux offscreen/Godot paths and fresh clean QEMU/DGLES builds.",
+    "Chinese UI behavior of applications other than Home, Notes and the original System UI/Maliit.",
+    "Traditional Chinese, handwriting, other keyboard languages, physical keyboards and host IME integration.",
+    "applauncherd/boosters, splash and animation handoff, 480x854 canvas, multi-touch task switching, MCE/DSME/contacts/SmartSearch, sensors and shared GLES work.",
+    "Physical input, display latency, FPS and long-running sessions."
+  ],
+  "commands": [
+    "HARMATTAN_UI_CHINESE=on sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic",
+    "HARMATTAN_UI_CHINESE=on HARMATTAN_UI_LOCKSCREEN=off sh scripts/harmattan-qemu/run-arm64-ui.sh --startup-headless-diagnostic",
+    "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
+    "python3 scripts/check-public-tree.py"
+  ],
+  "screenshots": {
+    "docs/screenshots/chinese-home.png": "1a7aa9c6cbc14312005d08f5e3093d1deb1ec3e134c77147905457d609080723",
+    "docs/screenshots/chinese-pinyin.png": "eed36c10796f6fbfaecec4d3bb2ad4f8cbdc40836430da2bac0b5798e6c625f2"
+  }
+}

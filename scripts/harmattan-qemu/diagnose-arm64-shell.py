@@ -67,6 +67,9 @@ PERF_SPEC.loader.exec_module(performance)
 KEYBOARD_SPEC = importlib.util.spec_from_file_location('keyboard', Path(__file__).with_name('arm64-keyboard.py'))
 keyboard = importlib.util.module_from_spec(KEYBOARD_SPEC)
 KEYBOARD_SPEC.loader.exec_module(keyboard)
+CHINESE_SPEC = importlib.util.spec_from_file_location('chinese', Path(__file__).with_name('arm64-chinese.py'))
+chinese = importlib.util.module_from_spec(CHINESE_SPEC)
+CHINESE_SPEC.loader.exec_module(chinese)
 NETWORK_SPEC = importlib.util.spec_from_file_location('network', Path(__file__).with_name('arm64-network.py'))
 network = importlib.util.module_from_spec(NETWORK_SPEC)
 NETWORK_SPEC.loader.exec_module(network)
@@ -327,6 +330,8 @@ def main():
     parser.add_argument("--clock", choices=('host', 'off'), help="synchronize host UTC and local timezone; defaults to host with System UI, otherwise off")
     parser.add_argument('--input-method', choices=('on', 'off'), help='original Maliit keyboard; defaults on for interactive use')
     parser.add_argument('--exercise-keyboard', action='store_true', help='original Notes typing, deletion, symbol layout, save and reopen before Calculator regression')
+    parser.add_argument('--chinese', action='store_true', help='PR1.3 Simplified Chinese locale, catalogs and Sogou Pinyin keyboard layout')
+    parser.add_argument('--exercise-pinyin', action='store_true', help='Chinese Notes/Pinyin typing, candidate commit, save and database verification')
     parser.add_argument("--compositor-animations", choices=('on', 'off'), help="process-local matrix correction; on by default for interactive use, off in historical diagnostics")
     parser.add_argument('--compositor-fbo-fix', action='store_true', help='Linux-only correction for one pinned original compositor framebuffer callsite')
     parser.add_argument('--display-handoff', choices=('on', 'off'), help='opt-in real-pixel overlay handoff; currently requires splash off')
@@ -422,6 +427,15 @@ def run_session(args, command, linux_on, live_bridge, parser):
         parser.error('keyboard requires original System UI and a separate non-performance regression')
     if args.exercise_keyboard and not keyboard_on:
         parser.error('keyboard regression requires the original input method')
+    if args.chinese and not keyboard_on:
+        parser.error('Chinese session requires the original Maliit keyboard')
+    if args.exercise_pinyin:
+        if not args.chinese:
+            parser.error('Pinyin regression requires --chinese')
+        if (args.interactive or args.rotation != 270 or args.measure_performance or args.exercise_keyboard
+                or args.exercise_calculator or args.exercise_orientation or args.exercise_input
+                or args.verify_desktop or args.exercise_startup_input):
+            parser.error('Pinyin regression requires its own upright non-interactive diagnostic')
     if args.exercise_startup_input and not systemui_on:
         parser.error('startup input regression requires original System UI')
     animations_on = animations.enabled(args.compositor_animations, args.interactive)
@@ -507,9 +521,15 @@ def run_session(args, command, linux_on, live_bridge, parser):
     keyboard_info = {'enabled': keyboard_on}
     if keyboard_on:
         checkpoint()
-        keyboard_payloads, metadata = keyboard.prepare(exercise=args.exercise_keyboard)
+        keyboard_payloads, metadata = keyboard.prepare(exercise=args.exercise_keyboard or args.exercise_pinyin)
         helper_payloads.update(keyboard_payloads)
         keyboard_info.update(metadata)
+    chinese_info = {'enabled': args.chinese}
+    if args.chinese:
+        checkpoint()
+        chinese_payloads, metadata = chinese.prepare()
+        helper_payloads.update(chinese_payloads)
+        chinese_info.update(metadata)
     if splash_on:
         checkpoint()
         splash_payloads, metadata = splash.prepare()
@@ -788,13 +808,16 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     serial.sendall(f'export N00_UI_SYSTEMUI_ATTEMPTS={args.systemui_attempts}\n'.encode())
             if keyboard_on:
                 serial.sendall(b'export N00_UI_KEYBOARD=1\n')
+            if args.chinese:
+                serial.sendall(b'export N00_UI_CHINESE=1\n')
             if animations_on:
                 serial.sendall(b'export N00_UI_ANIMATIONS=1\n')
                 if args.compositor_fbo_fix:
                     serial.sendall(b'export N00_UI_COMPOSITOR_FBO_FIX=1\n')
             if edge is not None:
                 serial.sendall(f'export N00_UI_TOP_EDGE={edge}\n'.encode())
-            if args.exercise_input or args.interactive or args.exercise_calculator or args.exercise_orientation:
+            if (args.exercise_input or args.interactive or args.exercise_calculator
+                    or args.exercise_orientation or args.exercise_pinyin):
                 serial.sendall(b"export N00_SHELL_INPUT=1\n")
             if power_on:
                 ui_power.run_phase(serial, wait_line, out, 'start', power_info)
@@ -990,6 +1013,41 @@ def run_session(args, command, linux_on, live_bridge, parser):
             if args.exercise_orientation:
                 validate_desktop_serial((out / 'serial.log').read_bytes(), with_input=True)
                 orientation.run_probe(qmp, serial, wait_line, capture, display, args.rotation)
+            if args.exercise_pinyin:
+                home = validate_desktop_serial((out / 'serial.log').read_bytes(), with_input=True)
+                pinyin_result = {'passed': False,
+                    'scope': 'original Notes/Maliit/Sogou Pinyin typing, candidate commit, save and saved text; disposable snapshot'}
+                try:
+                    pinyin_result['probe'] = chinese.run_probe(qmp, serial, wait_line, capture, display,
+                        args.rotation, out, drain)
+                    serial_data = (out / 'serial.log').read_bytes()
+                    service = keyboard.validate_serial(serial_data, minimum_reports=8)
+                    keyboard_info['runtime'] = service
+                    pinyin_result['service'] = service
+                    frames = {stage: raw_frame('pinyin-' + stage) for stage in chinese.STAGES}
+                    pinyin_result['notes'] = chinese.validate_notes(serial_data, home, frames,
+                        expected_ime_pid=service['pid'])
+                    pinyin_result['state'] = chinese.validate_state(serial_data,
+                        expected_ime_pid=service['pid'], require_notes=True)
+                    home_frames = guest_clock.compare_home_frames(raw_frame('settled'),
+                        raw_frame('pinyin-returned'), systemui_on and clock_on)
+                    if not home_frames['content_equal']:
+                        raise ValueError('Chinese Pinyin workflow did not restore original Home content')
+                    pinyin_result['home_frames'] = home_frames
+                    pinyin_result['home_sha256'] = chinese.region_sha(raw_frame('settled'), 'home')
+                    if chinese.HOME_SHA and pinyin_result['home_sha256'] != chinese.HOME_SHA:
+                        raise ValueError('Chinese Home pixel pin differs')
+                    pinyin_result['functional_checks_passed'] = True
+                    pinyin_result['passed'] = True
+                    chinese_info['pinyin_passed'] = True
+                    chinese_info['home_sha256'] = pinyin_result['home_sha256']
+                except Exception as error:
+                    pinyin_result['error'] = str(error)
+                    chinese_info['pinyin_passed'] = False
+                    raise
+                finally:
+                    (out / 'chinese-result.json').write_text(json.dumps(pinyin_result, indent=2) + '\n')
+                print('PASS: Chinese session, original fonts and Sogou Pinyin; evidence: ' + str(out), flush=True)
             if args.exercise_keyboard:
                 home = validate_desktop_serial((out/'serial.log').read_bytes(), with_input=True)
                 keyboard_result = {'passed':False, 'scope':'original Notes/Maliit touch input, real saved text and popup repaint; disposable snapshot'}
@@ -1079,6 +1137,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     'power': power_info,
                     'clock': clock_info,
                     'input_method': keyboard_info,
+                    'chinese': chinese_info,
                     'audio': audio_output.info if audio_output else {'enabled': False},
                     'media_library': media_info,
                     'call_simulation': call_info,
@@ -1252,6 +1311,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 "power": power_info,
                 "clock": clock_info,
                 "input_method": keyboard_info,
+                "chinese": chinese_info,
                 "audio": audio_output.info if audio_output else {"enabled": False},
                 "media_library": media_info,
                 "ca_certificates": ca_info,
