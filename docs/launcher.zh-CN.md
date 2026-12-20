@@ -30,13 +30,19 @@ direct-invoker 路径。**Calculator 诊断现已端到端通过；Notes 键盘�
 
 在该内核/用户空间组合上，原版 invoker 会因 `Security credential check failed`
 中止：真实设备使用的 Aegis 启动授权不可用。`n00-launcher-compat.so` 只预加载到
-**applauncherd**（不加载到 invoker 或应用），是链中唯一的 QEMU 专用部分：
+**applauncherd**（不加载到 invoker），是链中唯一的 QEMU 专用部分：
 
 - 将 `applauncherd-launcher::access` 重定向为 `UID::user`；
 - 为同 UID 且 `/proc/<pid>/exe` 为 `/usr/bin/invoker` 的对端实现 `creds_getpeer`，
   并只为 `/usr/bin/calc` 和 `/usr/bin/notes` 放行 `creds_confine2`；
-- 记录 `N00_LAUNCHER_COMPAT event=invoker value=<pid>` 和
+- 记录 `N00_LAUNCHER_COMPAT event=invoker value=<pid> [exe_md5=<md5>]` 和
   `N00_LAUNCHER_COMPAT event=app name=<calc|notes> value=<pid>`。
+
+`LD_PRELOAD` 会被 fork 出来的 boosted 应用继承，因此适配器也会映射到应用进程中。
+两项受审查的 confinement 请求处理完毕后，适配器不再拦截：应用进程中之后的所有
+`creds_*` 调用都转发给真正的 `libcreds.so.2`，应用自身的凭证使用保持原样。只有上面的
+invoker/守护进程交互被适配。single-instance 激活 invoker 会在宿主再次检查前退出，
+因此 invoker 审计行会携带锁定的可执行文件摘要。
 
 任何被拒绝的凭证/约束请求、意外事件名、并非存活锁定 invoker 的 invoker PID，或为
 其它 PID 发放的应用授权都会导致验证失败。适配器并不替代 Aegis，也不模拟真实设备的

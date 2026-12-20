@@ -37,16 +37,23 @@ runs them from a disposable snapshot:
 
 The stock invoker aborts with `Security credential check failed` on this
 kernel/userspace pairing: the Aegis launch grant used by the real device is not
-available. `n00-launcher-compat.so` is preloaded into **applauncherd** only
-(not invoker, not the applications) and is the only QEMU-specific piece of the
-chain:
+available. `n00-launcher-compat.so` is preloaded into **applauncherd** (not
+invoker) and is the only QEMU-specific piece of the chain:
 
 - it redirects `applauncherd-launcher::access` to `UID::user`;
 - it implements `creds_getpeer` for a same-UID peer whose `/proc/<pid>/exe` is
   `/usr/bin/invoker`, and `creds_confine2` for `/usr/bin/calc` and
   `/usr/bin/notes` only;
-- it logs `N00_LAUNCHER_COMPAT event=invoker value=<pid>` and
+- it logs `N00_LAUNCHER_COMPAT event=invoker value=<pid> [exe_md5=<md5>]` and
   `N00_LAUNCHER_COMPAT event=app name=<calc|notes> value=<pid>`.
+
+`LD_PRELOAD` is inherited by the forked boosted application, so the adapter is
+also mapped in it. After the two reviewed confinement requests have been
+decided, the adapter stops intercepting: every further `creds_*` call in the
+application process is forwarded to the real `libcreds.so.2`, so the app's own
+credential use is unchanged. Only the invoker/daemon exchange above is
+adapted. The invoker audit line carries the pinned executable digest because a
+single-instance activation invoker exits before the host inspects it again.
 
 Any rejected credential or confinement request, an unexpected event name, an
 invoker PID that is not a live pinned invoker, or an app grant for another PID

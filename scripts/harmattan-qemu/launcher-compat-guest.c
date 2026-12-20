@@ -10,6 +10,11 @@
  * The allowed paths are intentionally the only applications exercised by
  * this stage; extend the table only with matching host validation and
  * root-owned/read-only executable checks.
+ *
+ * The forked boosted app inherits LD_PRELOAD, so this adapter stays mapped
+ * there. Once the confinement for a reviewed app has been approved, every
+ * later creds_* call in that process is forwarded to the real library; the
+ * adapter only decides the two launcher credential requests in applauncherd.
  */
 typedef int creds_type_t;
 typedef long creds_value_t;
@@ -56,6 +61,7 @@ typedef void (*CredsFree)(creds_t);
 static creds_t session;
 static int recipient;
 static int application;
+static int in_app;
 static int log_fd = -1;
 
 /* The two reviewed application entry points. Keep this table and the host
@@ -292,6 +298,10 @@ long creds_str2creds(const char *name, creds_value_t *value)
 {
     Str2Creds real = (Str2Creds)next_symbol("creds_str2creds");
     if (!real) return CREDS_BAD;
+    /* After the application has been confined, the process is the app (not
+     * applauncherd): forward every libcreds call to the real library so its
+     * own peer checks and other credential use behave as on a stock system. */
+    if (in_app) return real(name, value);
     if (text_equal(name, "applauncherd-launcher::access")) {
         /* The launch label is replaced by the real session user only. */
         return real("UID::user", value);
@@ -301,6 +311,11 @@ long creds_str2creds(const char *name, creds_value_t *value)
 
 creds_t creds_getpeer(int fd)
 {
+    if (in_app) {
+        typedef creds_t (*GetPeer)(int);
+        GetPeer real = (GetPeer)next_symbol("creds_getpeer");
+        return real ? real(fd) : 0;
+    }
     Str2Creds str2creds = (Str2Creds)next_symbol("creds_str2creds");
     CredsAdd add = (CredsAdd)next_symbol("creds_add");
     CredsFree free_creds = (CredsFree)next_symbol("creds_free");
@@ -345,6 +360,11 @@ creds_t creds_getpeer(int fd)
 
 long creds_confine2(const char *path, int flags, const creds_t grant)
 {
+    if (in_app) {
+        typedef long (*Confine2)(const char *, int, const creds_t);
+        Confine2 real = (Confine2)next_symbol("creds_confine2");
+        return real ? real(path, flags, grant) : -1;
+    }
     (void)flags;
     if (!path || !grant || grant != session || recipient != getpid() || !as_user()) {
         audit("reject-confine", path ? path : "none", 0);
@@ -355,6 +375,7 @@ long creds_confine2(const char *path, int flags, const creds_t grant)
             application = (int)i + 1;
             session = 0;
             recipient = 0;
+            in_app = 1;
             audit("app", allowed_names[i], getpid());
             return 0;
         }
