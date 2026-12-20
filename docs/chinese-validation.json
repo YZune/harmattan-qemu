@@ -153,7 +153,7 @@
         "ui/serial.log"
       ],
       "scope": "QMP touch -> original MXT/Xorg/mtev/Maliit -> original Sogou candidates -> real Notes save. PASS is emitted only after QMP quit, exit 0, six zero shell phases and the strict System UI host GPU check; every guest command has its own exit status and completion marker. Pixel pins are QEMU 480x864 references, not 6T timing or FPS.",
-      "accepted_runs": 3,
+      "accepted_runs": 1,
       "service": {
         "reports": 11,
         "same_instance": true,
@@ -202,7 +202,8 @@
           "run": "run.WZzIaB/ui",
           "total_wall_seconds": 83.079
         }
-      ]
+      ],
+      "prior_recorded_runs_note": "run.QN5s1k and run.WZzIaB were recorded on commit 266472b and had identical pixel pins, but predate the deferred post-exit finalization, exact process-PID matching and guest command exit-status validators. Only run.xjrZub is the post-review accepted run."
     },
     "chinese_interactive_readiness": {
       "status": "PASS",
