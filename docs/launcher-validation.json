@@ -120,7 +120,8 @@
    "home_window_id": "01200002",
    "opened_rgb_sha256": "7cf630898970109a10df0f44f4764708ee284b8a320807620da2a2fc46833425",
    "sum_rgb_sha256": "430d0a56a69aa4c609e88749d5ade393a8b43428448efa7ac830634f4c0d14a8",
-   "scope": "Home icon tap reaches invoker (adapter grant) -> applauncherd -> M booster; original ZERO_RGB opened frame and FIVE_RGB 2+3=5 frame; edge swipe returns to the original Home frame; same PID and window."
+   "scope": "Home icon tap reaches invoker (adapter grant) -> applauncherd -> M booster; original ZERO_RGB opened frame and FIVE_RGB 2+3=5 frame; edge swipe returns to the original Home frame; same PID and window.",
+   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change and the MTheme local-theme shim: run.3mwuLA/ui — PASS: Calculator functional=True; host_clean=True."
   },
   "calculator_same_instance_resume": {
    "status": "PASS",
@@ -145,7 +146,8 @@
     ],
     "reopened_rgb_sha256": "430d0a56a69aa4c609e88749d5ade393a8b43428448efa7ac830634f4c0d14a8"
    },
-   "scope": "Strict foreground/same-window check passes. The earlier dead-invoker rejection was resolved by auditing the invoker executable digest at credential-grant time."
+   "scope": "Strict foreground/same-window check passes. The earlier dead-invoker rejection was resolved by auditing the invoker executable digest at credential-grant time.",
+   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change and the MTheme local-theme shim: run.3mwuLA/ui — PASS: Calculator functional=True; host_clean=True."
   },
   "notes_via_original_chain": {
    "status": "PARTIAL — all functional/keyboard/identity checks pass; keyboard show/hide motion gate fails",
@@ -254,11 +256,13 @@
    "status": "PASS",
    "command": "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
    "run": "run.Gn5lSU/ui",
-   "result": "PASS: Calculator functional=True; host_clean=True"
+   "result": "PASS: Calculator functional=True; host_clean=True",
+   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change and the MTheme local-theme shim: run.3mwuLA/ui — PASS: Calculator functional=True; host_clean=True."
   },
   "adapter_forwarding": {
    "status": "PASS",
-   "note": "Calculator original diagnostic passed in earlier rounds with the forwarding adapter; the round-6 adapter adds only the MTheme constructor shim (credential forwarding unchanged); the clean Notes run.Ou8nhs validated the adapter payload sha256 5488138d... in the launcher state and completed all 8 stage identity checks."
+   "note": "Calculator original diagnostic passed in earlier rounds with the forwarding adapter; the round-6 adapter adds only the MTheme constructor shim (credential forwarding unchanged); the clean Notes run.Ou8nhs validated the adapter payload sha256 5488138d... in the launcher state and completed all 8 stage identity checks.",
+   "revalidated_after_reuse_fix": "run.3mwuLA/ui: original Calculator diagnostic PASS with adapter payload sha256 5488138d... (includes the MTheme constructor shim); adapter credential forwarding unchanged."
   },
   "launcher_state_settle": {
    "status": "implemented; syntax-checked",
