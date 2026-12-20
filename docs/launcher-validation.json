@@ -1,6 +1,6 @@
 {
- "date": "2026-12-20",
- "status": "DRAFT_PARTIAL — Calculator diagnostic passes; Notes keyboard blocker remains; not accepted",
+ "date": "2026-12-21",
+ "status": "DRAFT_PARTIAL — Calculator passes; in original mode the Notes keyboard now maps and passes every typing/save/read-back/pixel/identity check, but the strict keyboard show/hide motion gate fails on full-black transition frames; not accepted",
  "base_commit": "2416d43319933428680c7528d65de538b1190f39",
  "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, full Calculator workflow (cold open, 2+3=5, return, same-instance resume via the original single-instance plugin, final return) and draft Notes launch. Notes keyboard input, Chinese Pinyin typing, paired performance and shared theme/splash remain blocked or out of scope.",
  "host": {
@@ -27,14 +27,15 @@
  "adapter": {
   "path": "scripts/harmattan-qemu/launcher-compat-guest.c",
   "guest_path": "/tmp/n00-ui-helpers/n00-launcher-compat.so",
-  "sha256": "8743eecc27d538dbda344222623af9ae046f88d464d708b16435453ae08b78a4",
-  "scope": "LD_PRELOAD into applauncherd; same-UID /usr/bin/invoker peer verification; allows /usr/bin/calc and /usr/bin/notes only; logs invoker/app grants and the invoker exe digest; after confirmation the inherited adapter forwards every further creds_* call to the real libcreds; not an Aegis replacement"
+  "sha256": "5488138d223e74dc55f5717af981047c0e26b92fac81c8ab9ece10867eaa0667",
+  "scope": "LD_PRELOAD into applauncherd; same-UID /usr/bin/invoker peer verification; allows /usr/bin/calc and /usr/bin/notes only; logs invoker/app grants and the invoker exe digest; after confirmation the inherited adapter forwards every further creds_* call to the real libcreds; additionally interposes the MTheme constructor entry points to map RemoteTheme to LocalTheme for the prewarmed-MApplication reuse path; not an Aegis replacement"
  },
  "adaptations": [
-  "Four snapshot-local Exec lines gain -local-theme -graphicssystem raster (calc.desktop, com.nokia.calc.service, notes.desktop, com.nokia.notes.service).",
+  "Four snapshot-local Exec lines gain -local-theme only (calc.desktop, com.nokia.calc.service, notes.desktop, com.nokia.notes.service); -graphicssystem raster is NOT passed in the Exec arguments. QT_GRAPHICSSYSTEM=raster/M_FORCE_LOCAL_THEME=1 stay in the applauncherd environment, so MComponentCache reuses the prewarmed MApplication (a -graphicssystem argument is treated as an extra parameter and would recreate the QApplication, losing QtDBus dispatch and the prewarmed input context).",
   "calc.desktop gets --single-instance --wait-term and its X-Maemo-Service line is removed in the snapshot, so Home executes invoker -> single-instance plugin (_NET_ACTIVE_WINDOW) raises the existing Calculator window instead of the MApplication D-Bus launch call (NoReply in the boosted process).",
   "notes.desktop and the notes service Exec get -showWindow because D-Bus openNote activation through the chain did not bring up the Notes window. notes.desktop also gets --single-instance --wait-term and loses X-Maemo-Method (experiment; keyboard still blocked).",
   "The adapter records exe_md5 on the invoker audit line; a dead invoker PID (the single-instance invoker exits after activation) is accepted only with the pinned /usr/bin/invoker digest.",
+  "The launcher adapter also interposes the MTheme constructor entry points and maps MTheme::RemoteTheme to MTheme::LocalTheme: the cached MApplication's MTheme was created during prewarm with RemoteTheme (ARM default) and MComponentData::reinit() does not apply the parsed -local-theme theme service; without local theme the remote (unavailable) pixmap path paints red invalid-pixmap fill.",
   "applauncherd environment receives DBUS_STARTER_BUS_TYPE=session and DBUS_STARTER_ADDRESS=unix:path=/tmp/n00-shell-session-bus.",
   "/var/run/single-instance-locks (0700) and /var/run/applauncherd.lock (0600) are created for uid 29999.",
   "Throwaway snapshot only; invoker is restored from /usr/local/libexec/harmattan-qemu/invoker.applauncherd inside the snapshot.",
@@ -147,24 +148,21 @@
    "scope": "Strict foreground/same-window check passes. The earlier dead-invoker rejection was resolved by auditing the invoker executable digest at credential-grant time."
   },
   "notes_via_original_chain": {
-   "status": "PARTIAL",
-   "run": "run.cS2u9V/ui",
-   "app_pid": 482,
+   "status": "PARTIAL — all functional/keyboard/identity checks pass; keyboard show/hide motion gate fails",
+   "run": "run.Ou8nhs/ui",
+   "app_pid": 493,
    "app_exe": "/usr/bin/applauncherd.bin",
-   "ppid": 479,
-   "daemon_pid": 479,
    "app_module": "/usr/bin/notes",
-   "app_module_rx": [
-    "r-xp"
-   ],
-   "observed": "Original Notes 'Add your first note' screen and the new-note editor open through the chain, both via the notes service (-showWindow) and via a snapshot notes.desktop Exec with --single-instance and X-Maemo-Method removed. Launcher identity validation passes for the recorded keyboard stages. The Maliit keyboard window still stays unmapped in both dispatch variants.",
-   "error": "real Notes database does not contain the expected keyboard text"
+   "daemon_pid": 486,
+   "observed": "Boosted Notes opens its original \"Add your first note\" screen and editor through the chain. After the editor tap the Maliit keyboard window 00a00002 maps (map=2); the probe types Qemu with real text responses and Backspace; the note is saved and read back from the real Notes database (51656D75); uppercase/lowercase/symbol/reopen keyboard layout hashes, popup band and magnifier checks pass; launcher/Notes identity checks pass for all 8 stages (keyboard.functional_checks_passed = true).",
+   "error": "keyboard show/hide contains unexpected black frames",
+   "note": "The strict show/hide motion gate fails: full-black frames in all four transitions (see notes_keyboard_transitions)."
   },
   "notes_keyboard_input": {
-   "status": "BLOCKED",
-   "run": "run.cS2u9V/ui",
-   "observed": "After tapping the new-note editor the Maliit keyboard window 00a00002 stays unmapped (map=0) in original mode; the same diagnostic on the default direct path maps it (00c00002, map=2). No key reaches Notes: English typing/save and Chinese Pinyin entry cannot be validated. Same result with Home executing notes.desktop Exec directly (--single-instance, X-Maemo-Method removed) and via the notes service.",
-   "direct_reference_run": "run.8pLBxg/ui (PASS, keyboard editor mapped)",
+   "status": "FUNCTIONAL PASS — keyboard maps and typing/save/read-back/pixel/identity checks pass; transition flash gate still fails",
+   "run": "run.Ou8nhs/ui",
+   "observed": "Original-mode Notes editor tap maps the Maliit keyboard (00a00002 map=2) on the first tap; the full English probe passes: 8 stages, typed Qemu, real text responses, Backspace, saved note read back from the real Notes database, pinned layout hashes, clean popup band, same Notes PID, boosted launcher identity validation for every stage. The subsequent keyboard show/hide motion gate fails with full-black frames (see notes_keyboard_transitions).",
+   "direct_reference_run": "run.8pLBxg/ui (PASS, keyboard editor mapped, zero black samples)",
    "debug_evidence": {
     "direct_keyboard_window": "00c00002 map=2",
     "original_keyboard_window": "00a00002 map=0",
@@ -208,7 +206,14 @@
      "run.58joVQ",
      "run.Dj5FIw",
      "run.l9xHnc",
-     "run.2nyxwl"
+     "run.2nyxwl",
+     "run.OXKqrt",
+     "run.Ou8nhs",
+     "run.BeEUei",
+     "run.JlRfG3",
+     "run.KXb7dF",
+     "run.PT6XRE",
+     "run.i5Bqeu"
     ],
     "negative_experiments": [
      "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
@@ -225,15 +230,21 @@
     "transient_fork_race": "report_launcher_state now waits (bounded 2 s, 0.1 s steps) while more than one applauncherd.bin process still has Name applauncherd*: applauncherd forks a fresh booster when an app takes over one and that child briefly carries the daemon task name before being renamed booster-*. This keeps the existing exact-one-daemon validation; the race was observed in run.ThmzKi.",
     "meegotouch_show_path": "Installed MeeGoTouch 0.25.9 disassembly: MTextEdit::focusInEvent calls MInputMethodState::instance() and MWidget::sceneManager(); if non-null it calls the requestAutoSip helper (checks MTextEdit::isAutoSipEnabled) which runs requestSip: QApplication::inputContext(), QApplication::focusWidget(), __dynamic_cast to QGraphicsView, model()->textInteractionFlags(), setAttribute(WA_InputMethodEnabled), virtual inputContext->setFocusWidget(view), then MInputMethodState::requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> qApp->inputContext()->filterEvent(RequestSoftwareInputPanel). In the real original diagnostic the probe logged exactly this sequence (see show_path_probe_real_flow).",
     "probe_interposition_caveat": "An earlier reduced probe harness (exp45..exp62) skipped the virtual orientation provider (N00_UI_TOP_EDGE / pose provider), leaving the screen rotated so its keyboard-probe-coordinate taps hit nothing (exp62 before-tap/after-tap screenshots identical); its \"no show path\" logs are void. Also, probe-im3 (which added sceneManager/textInteractionFlags/isAutoSipEnabled/QFocusEvent::reason/QObject::connect interpositions) crashed the Notes app at the tap (run.NKwrdA editor frame = Home; app-notes gone); the probe was narrowed to probe-im2/im4/im5/im6, which did not crash. Interposing QApplication::notify stalled the M booster prewarm and was removed. Temporary repo edits for these probes were restored; tree clean.",
-    "show_path_probe_real_flow": "Temporary probe-only LD_PRELOAD libraries (n00-probe-im2/im4/im5/im6, guest /tmp/n00-im-probe.log, repo restored afterwards) in real --launcher-headless-diagnostic runs. After the editor tap: MInputContext::setFocusWidget(view) -> GlibDBusIMServerProxy::activateContext + updateWidgetInformation -> QApplication::inputContext/focusWidget (same view) -> MInputContext::setFocusWidget(view) -> updateWidgetInformation -> MInputMethodState::requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> MInputContext::filterEvent(type 199 RequestSoftwareInputPanel) -> GlibDBusIMServerProxy::showInputMethod. No dbus_connection_send or dbus_message_new_method_call followed; dlsym real symbols verified non-null (no REALNULL lines). Later the proxy reconnects: connectToDBus -> address Get -> openDBusConnection -> dbus_g_proxy_new_for_peer -> MInputContext::onDBusConnection about 44 s after the tap (timestamps in probe-im5 run.l9xHnc: tap t=1797791404, connectToDBusFailed t=1797791423, connectToDBus t=1797791429, openDBusConnection/onDBusConnection t=1797791448). Hypothesis: the D-Bus-glib private connection created during M-booster prewarm is not usable at tap time."
-   }
+    "show_path_probe_real_flow": "Temporary probe-only LD_PRELOAD libraries (n00-probe-im2/im4/im5/im6, guest /tmp/n00-im-probe.log, repo restored afterwards) in real --launcher-headless-diagnostic runs. After the editor tap: MInputContext::setFocusWidget(view) -> GlibDBusIMServerProxy::activateContext + updateWidgetInformation -> QApplication::inputContext/focusWidget (same view) -> MInputContext::setFocusWidget(view) -> updateWidgetInformation -> MInputMethodState::requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> MInputContext::filterEvent(type 199 RequestSoftwareInputPanel) -> GlibDBusIMServerProxy::showInputMethod. No dbus_connection_send or dbus_message_new_method_call followed; dlsym real symbols verified non-null (no REALNULL lines). Later the proxy reconnects: connectToDBus -> address Get -> openDBusConnection -> dbus_g_proxy_new_for_peer -> MInputContext::onDBusConnection about 44 s after the tap (timestamps in probe-im5 run.l9xHnc: tap t=1797791404, connectToDBusFailed t=1797791423, connectToDBus t=1797791429, openDBusConnection/onDBusConnection t=1797791448). Hypothesis: the D-Bus-glib private connection created during M-booster prewarm is not usable at tap time.",
+    "root_cause": "With the QEMU -graphicssystem raster Exec argument, MComponentCachePrivate::canUseCachedApp() returned false and replaced the prewarmed MApplication after the M booster hand-over. Probe runs with timestamps showed a second MInputContext constructed in that window: its QDBus address lookup (Get org.maliit.server /org/maliit/server/address, 25 s timeout) did not get a reply while the first tap occurred, and a retry only opened the private connection ~50 s after the tap; showInputMethod was called with a null glib proxy. The recreated QApplication had a new event dispatcher that did not own the QtDBus QSocketNotifier objects created during prewarm. Cache reuse (no -graphicssystem argument) keeps the prewarmed application and its already connected input context; the first editor tap then sends the show request and the keyboard maps (run.Ou8nhs, and the probe-count check run.JlRfG3 with the same cache reuse reached the keyboard).",
+    "theme_side_effect": "With cache reuse the cached MTheme was constructed during prewarm with MTheme::RemoteTheme (ARM default) and MComponentData::reinit() does not apply the parsed -local-theme theme service; remote theme pixmap delivery is unavailable in this QEMU environment, so all pixmaps drew as the red invalid-pixmap fill (verified in run.JlRfG3). Interposing the MTheme constructors in the preloaded launcher adapter (maps RemoteTheme to LocalTheme) restores the local Blanco theme (run.BeEUei with a probe and run.Ou8nhs clean).",
+    "maliit_server_address_env": "The MALIIT_SERVER_ADDRESS FixedAddress override does not exist in the installed PR1.3 libminputcontext.so (no such string; only MALIIT_DEBUG and MIC_ENABLE_DEBUG exist), and setting it in the applauncherd environment had no effect (run.OXKqrt); the approach was reverted.",
+    "transition_black_frames": "run.Ou8nhs: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s full-black frames; direct run.8pLBxg has 0. The same flash occurs with and without the theme shim (run.JlRfG3 red-theme motion samples: show 19, hide 5, show-again 29, hide-cancel 5). X11 window geometry/map state of Notes, keyboard and the pid-0 overlay window matches the direct baseline at every observation. Cause not yet identified."
+   },
+   "fix": "Reuse the prewarmed MApplication: drop -graphicssystem raster from Exec (Qt graphics system comes from QT_GRAPHICSSYSTEM=raster in the applauncherd environment) so MComponentCache keeps the cached application, its QtDBus dispatch and the prewarmed MInputContext; add the MTheme constructor shim in the launcher adapter so the cached MTheme uses LocalTheme (reinit ignores the parsed -local-theme theme service).",
+   "superseded_result": "The earlier run.cS2u9V (keyboard map=0) and the round-5 probe conclusion that showInputMethod was a no-op are superseded by the MApplication-recreation root cause and the cache-reuse fix."
   },
   "chinese_notes_launcher": {
-   "status": "FAIL — blocked by notes_keyboard_input",
-   "run": "run.EdP1M6/ui",
+   "status": "NOT REVALIDATED after the MApplication-reuse change",
+   "run": "run.EdP1M6/ui (earlier, before the reuse fix)",
    "command": "sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-chinese-headless-diagnostic",
-   "observed": "Original launcher started; boosted Notes PID 528 opened; keyboard window 00a00002 stayed map=0 in all 7 stages (notes, layout_en, layout_zh, candidates, committed, saved, returned); active window was Notes 01000002 in notes/layout_en and Home 01200002 from layout_zh onward, so the validator raised \"original Notes window is not focused in Chinese run\" (arm64-chinese.py:385). No pinyin candidate, commit or save was accepted.",
-   "cause": "Same unmapped-Maliit-keyboard blocker as the English Notes probe; taps meant for the keyboard landed on Home."
+   "observed": "Earlier run: original launcher started; boosted Notes PID 528 opened; keyboard window 00a00002 stayed map=0 in all 7 stages and active window was Home from layout_zh onward, so the validator raised \"original Notes window is not focused in Chinese run\". After the MApplication-reuse fix the English keyboard maps and types; the Chinese probe has not been rerun yet.",
+   "cause": "The earlier run was blocked by the then-unmapped Maliit keyboard (same root cause as notes_keyboard_input); the transition flash gate may also affect the Chinese run."
   },
   "paired_performance": {
    "status": "NOT RUN",
@@ -247,17 +258,42 @@
   },
   "adapter_forwarding": {
    "status": "PASS",
-   "note": "Calculator original diagnostic passed again with the forwarding adapter (run.ciGzMD/ui); no adapter grant changed."
+   "note": "Calculator original diagnostic passed in earlier rounds with the forwarding adapter; the round-6 adapter adds only the MTheme constructor shim (credential forwarding unchanged); the clean Notes run.Ou8nhs validated the adapter payload sha256 5488138d... in the launcher state and completed all 8 stage identity checks."
   },
   "launcher_state_settle": {
    "status": "implemented; syntax-checked",
    "scope": "bounded settle loop in launcher-guest.sh report_launcher_state for the transient fork-name of a new booster; observed race run.ThmzKi"
+  },
+  "notes_keyboard_transitions": {
+   "status": "FAIL",
+   "run": "run.Ou8nhs/ui",
+   "direct_baseline_run": "run.8pLBxg/ui (0 black samples in all four transitions)",
+   "observed": "keyboard.motion.analyze reports full-black frames (maximum_black_pixels 414720 of 414720) in every transition of the original-mode run: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s. The whole screen clears to black right after the keyboard slide animation ends and the previous frame returns afterwards; the cause is not known.",
+   "transitions": {
+    "show": {
+     "black_samples": 20,
+     "samples": 360
+    },
+    "hide-save": {
+     "black_samples": 7,
+     "samples": 239
+    },
+    "show-again": {
+     "black_samples": 29,
+     "samples": 234
+    },
+    "hide-cancel": {
+     "black_samples": 5,
+     "samples": 159
+    }
+   },
+   "scope": "Notes-specific sampled show/hide gate; not FPS or all-app acceptance"
   }
  },
  "blockers": [
-  "Notes keyboard: the Maliit keyboard window is not mapped in original mode after opening the Notes editor; English typing/save and Chinese Pinyin cannot be validated.",
-  "Boosted app incoming D-Bus dispatch is unresponsive (Introspect and MApplication launch time out with NoReply while the direct path replies) even though the boosted Notes process owns com.nokia.notes on the session bus. Calculator resume now avoids that D-Bus launch call via the original single-instance option; whether the same difference affects the Notes keyboard is unresolved.",
-  "Notes keyboard probe evidence: the boosted Notes process queries org.maliit.server /org/maliit/server/address successfully at startup (M booster prewarm). The IME log is unchanged across the editor tap (keyboard widgets built at IME startup), the keyboard window stays map=0 and no show-interval motion frame contains a keyboard. Probe instrumentation inside the real original-launcher flow shows the client-side show path is reached after the tap (MInputContext::setFocusWidget -> activateContext/updateWidgetInformation -> requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> filterEvent(RequestSoftwareInputPanel) -> GlibDBusIMServerProxy::showInputMethod), but no dbus_connection_send / dbus_message_new_method_call follows; the D-Bus-glib proxy reconnects (connectToDBus -> openDBusConnection -> onDBusConnection) about 44 s later. Working interpretation: the private D-Bus-glib connection created during M-booster prewarm is not usable at tap time; why it is lost and how to rebuild it earlier is unresolved."
+  "Notes keyboard show/hide: full-black frames in all four transitions of the original-mode run (show 0.26 s, hide-save 0.09 s, show-again 0.39 s, hide-cancel 0.06 s; direct baseline 0). The whole screen clears to black right after the keyboard slide animation ends, then the previous frame returns. Cause not identified; the strict transition gate is kept.",
+  "Chinese Notes typing/saving through the original chain has not been revalidated after the MApplication-reuse fix (the earlier run was blocked by the then-unmapped keyboard).",
+  "Notes same-instance resume through the single-instance option is not validated (the keyboard probe stops at the transition gate before the resume path)."
  ],
  "commands": [
   "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
@@ -268,8 +304,8 @@
   "python3 scripts/check-public-tree.py"
  ],
  "not_tested": [
-  "Notes same-instance resume through the single-instance option (notes.desktop now carries --single-instance; not validated because the keyboard blocker stops the probe earlier).",
-  "English Notes typing via Maliit and Chinese Pinyin (blocked).",
+  "Chinese Notes typing/saving through the original chain after the MApplication-reuse change.",
+  "Notes same-instance resume through the single-instance option.",
   "Shared theme (PR 2.2) and splash/animation handoff (PR 2.3).",
   "E-booster applications, --type=e, Clock/Calendar/Settings or any app other than Calculator and Notes.",
   "Paired performance samples for READY, cold start and warm resume.",

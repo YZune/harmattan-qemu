@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * QEMU-only credential adapter for the pinned PR1.3 applauncherd/M booster.
+ * QEMU-only launcher compatibility adapter for the pinned PR1.3
+ * applauncherd/M booster: the Aegis credential grant and the MeeGoTouch
+ * local-theme shim for the prewarmed-MApplication reuse path.
  *
  * The default SDK kernel and rescue userspace do not have the original
  * Aegis launch credential. The stock invoker/applauncherd exchange still
@@ -15,6 +17,11 @@
  * there. Once the confinement for a reviewed app has been approved, every
  * later creds_* call in that process is forwarded to the real library; the
  * adapter only decides the two launcher credential requests in applauncherd.
+ *
+ * The MTheme constructor shim at the end of this file is the second, equally
+ * narrow adaptation: it forces the local theme service when the original
+ * launcher reuses the prewarmed MApplication (see its comment). It only acts
+ * inside processes that inherit this preload from applauncherd.
  */
 typedef int creds_type_t;
 typedef long creds_value_t;
@@ -382,4 +389,47 @@ long creds_confine2(const char *path, int flags, const creds_t grant)
     }
     audit("reject-confine", path, 0);
     return -1;
+}
+
+/*
+ * MeeGoTouch local-theme shim for the prewarmed-MApplication reuse path.
+ *
+ * MComponentCache keeps the prewarmed MApplication when the real application
+ * arguments carry no "extra" option (in particular no -graphicssystem).  The
+ * cached instance was created by the M booster with MTheme::RemoteTheme (the
+ * ARM default).  On the PR1.3 device mthemedaemon supplies the theme, but in
+ * this QEMU raster/local-theme environment remote pixmap delivery is not
+ * available and every pixmap is drawn as the red invalid-pixmap fill.
+ * MComponentData::reinit() parses -local-theme on the reuse path but does not
+ * apply the parsed theme service to the existing MTheme.  Force the local
+ * theme at MTheme construction instead, so the prewarmed theme behaves like
+ * the -local-theme instance the direct invoker creates.  Only the original
+ * launcher path preloads this adapter; the direct path passes -local-theme
+ * on the command line as before.
+ */
+static void theme_force_local(void *self, const void *name, const void *imglist,
+                              int service, const char *symbol)
+{
+    typedef void (*Ctor)(void *, const void *, const void *, int);
+    Ctor real = (Ctor)next_symbol(symbol);
+    if (!real) return;
+    /* MTheme::ThemeService: AnyTheme = 0, RemoteTheme = 1, LocalTheme = 2. */
+    if (service == 1) service = 2;
+    real(self, name, imglist, service);
+}
+
+void n00_mtheme_c1(void *self, const void *name, const void *imglist, int service)
+    __asm__("_ZN6MThemeC1ERK7QStringS2_NS_12ThemeServiceE");
+void n00_mtheme_c1(void *self, const void *name, const void *imglist, int service)
+{
+    theme_force_local(self, name, imglist, service,
+                      "_ZN6MThemeC1ERK7QStringS2_NS_12ThemeServiceE");
+}
+
+void n00_mtheme_c2(void *self, const void *name, const void *imglist, int service)
+    __asm__("_ZN6MThemeC2ERK7QStringS2_NS_12ThemeServiceE");
+void n00_mtheme_c2(void *self, const void *name, const void *imglist, int service)
+{
+    theme_force_local(self, name, imglist, service,
+                      "_ZN6MThemeC2ERK7QStringS2_NS_12ThemeServiceE");
 }

@@ -435,7 +435,27 @@ class LauncherConstantsTests(unittest.TestCase):
                 self.assertTrue(line.startswith('Exec=/usr/bin/invoker '))
                 app = 'calc' if 'calc' in path else 'notes'
                 self.assertIn(f'--type=m /usr/bin/{app}', line)
-                self.assertIn('-local-theme -graphicssystem raster', line)
+                self.assertIn('-local-theme', line)
+                self.assertNotIn('-graphicssystem', line)
+
+    def test_prewarmed_mapplication_is_reused_through_the_environment(self):
+        # MComponentCache treats -graphicssystem as an extra parameter and would
+        # replace the prewarmed MApplication (losing its QtDBus dispatch and
+        # input context); the raster choice must come from the environment.
+        script = (SCRIPTS / 'launcher-guest.sh').read_text()
+        self.assertIn('QT_GRAPHICSSYSTEM=raster M_FORCE_LOCAL_THEME=1 /usr/bin/applauncherd',
+                      script)
+        self.assertNotIn('-graphicssystem raster|', script)
+        self.assertIn("! grep -q -- '-graphicssystem' \"$launcher_exec_file\"", script)
+
+    def test_launcher_adapter_forces_local_theme_for_the_cached_mtheme(self):
+        # MComponentData::reinit() parses -local-theme but does not apply the
+        # theme service to the prewarmed MTheme; the adapter maps the ARM
+        # default RemoteTheme to LocalTheme at construction.
+        source = (SCRIPTS / 'launcher-compat-guest.c').read_text()
+        self.assertIn('_ZN6MThemeC1ERK7QStringS2_NS_12ThemeServiceE', source)
+        self.assertIn('_ZN6MThemeC2ERK7QStringS2_NS_12ThemeServiceE', source)
+        self.assertIn('if (service == 1) service = 2;', source)
 
     def test_prepare_hashes_payloads_without_running_the_builder(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -706,7 +726,7 @@ class LauncherValidateStateTests(unittest.TestCase):
                     LAUNCHER.validate_state(base.replace(line, b'', 1), initial=True)
             with self.subTest(desktop=path, case='changed'):
                 changed = base.replace(
-                    line, f'N00_LAUNCHER_DESKTOP {path} {exec_line.replace("-local-theme ", "")}\n'.encode(), 1)
+                    line, f'N00_LAUNCHER_DESKTOP {path} {exec_line.replace("-local-theme", "")}\n'.encode(), 1)
                 with self.assertRaisesRegex(ValueError, 'desktop entries lack'):
                     LAUNCHER.validate_state(changed, initial=True)
         with self.assertRaisesRegex(ValueError, 'desktop entries lack'):

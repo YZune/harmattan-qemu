@@ -34,18 +34,18 @@ SOCKETS = ('/tmp/boostm', '/tmp/boostq', '/tmp/booste', '/tmp/boostd')
 DESKTOP_EXEC = {
     '/usr/share/applications/calc.desktop':
         'Exec=/usr/bin/invoker --single-instance --wait-term --splash /usr/share/themes/blanco/meegotouch/images/splash/'
-        'meegotouch-calculator-splash.jpg --type=m /usr/bin/calc -local-theme -graphicssystem raster',
+        'meegotouch-calculator-splash.jpg --type=m /usr/bin/calc -local-theme',
     '/usr/share/applications/notes.desktop':
         'Exec=/usr/bin/invoker --single-instance --wait-term --delay=10 --type=m /usr/bin/notes '
-        '-local-theme -graphicssystem raster -showWindow %U',
+        '-local-theme -showWindow %U',
     '/usr/share/dbus-1/services/com.nokia.calc.service':
         'Exec=/usr/bin/invoker --splash /usr/share/themes/blanco/meegotouch/images/splash/'
-        'meegotouch-calculator-splash.jpg --type=m /usr/bin/calc -local-theme -graphicssystem raster',
+        'meegotouch-calculator-splash.jpg --type=m /usr/bin/calc -local-theme',
     '/usr/share/dbus-1/services/com.nokia.notes.service':
         'Exec=/usr/bin/invoker --splash=/usr/share/themes/blanco/meegotouch/images/splash/'
         'meegotouch-notes-splash.jpg --splash-landscape=/usr/share/themes/blanco/meegotouch/'
         'images/splash/meegotouch-notes-splash-landscape.jpg --wait-term --delay=10 '
-        '--type=m /usr/bin/notes -local-theme -graphicssystem raster -showWindow',
+        '--type=m /usr/bin/notes -local-theme -showWindow',
 }
 BOOSTERS = {'m': 'libmbooster.so', 'e': 'libebooster.so', 'q': 'libqtbooster.so',
             'd': 'libqdeclarativebooster.so'}

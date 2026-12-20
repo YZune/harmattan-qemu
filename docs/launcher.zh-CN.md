@@ -4,8 +4,10 @@
 
 这是一个进行中的可选实验。它在当前 QEMU 客户机中恢复原版 PR1.3 的
 `invoker → applauncherd → M/E Booster → 应用` 启动链，不改变默认的
-direct-invoker 路径。**Calculator 诊断现已端到端通过；Notes 键盘诊断仍受阻，本阶段
-尚未完成**：详见[已验证与受阻项](#已验证与受阻项)。
+direct-invoker 路径。**Calculator 诊断已端到端通过。原版模式下 Notes 键盘探针现在
+能弹出 Maliit 键盘并通过全部输入、保存、回读与像素检查；但严格的键盘显示/隐藏
+运动门禁仍会失败——每次转场都有一段全黑闪烁，因此本阶段尚未被接受**：详见
+[已验证与受阻项](#已验证与受阻项)。
 
 ## 本模式恢复的内容
 
@@ -26,22 +28,27 @@ direct-invoker 路径。**Calculator 诊断现已端到端通过；Notes 键盘�
   因此 host 验证器联合检查 booster 身份、应用模块映射、UID/GID、PPID、X11 窗口归属
   与适配器审计记录；默认 direct 模式的原有严格检查保持不变。
 
-## 仅 QEMU 使用的凭证适配器
+## 仅 QEMU 使用的启动器适配器
 
 在该内核/用户空间组合上，原版 invoker 会因 `Security credential check failed`
 中止：真实设备使用的 Aegis 启动授权不可用。`n00-launcher-compat.so` 只预加载到
-**applauncherd**（不加载到 invoker），是链中唯一的 QEMU 专用部分：
+**applauncherd**（不加载到 invoker），是链中唯一的 QEMU 专用部分，只做两件范围很窄
+的事：
 
-- 将 `applauncherd-launcher::access` 重定向为 `UID::user`；
-- 为同 UID 且 `/proc/<pid>/exe` 为 `/usr/bin/invoker` 的对端实现 `creds_getpeer`，
-  并只为 `/usr/bin/calc` 和 `/usr/bin/notes` 放行 `creds_confine2`；
-- 记录 `N00_LAUNCHER_COMPAT event=invoker value=<pid> [exe_md5=<md5>]` 和
-  `N00_LAUNCHER_COMPAT event=app name=<calc|notes> value=<pid>`。
+1. **凭证授予**——将 `applauncherd-launcher::access` 重定向为 `UID::user`；为同
+   UID 且 `/proc/<pid>/exe` 为 `/usr/bin/invoker` 的对端实现 `creds_getpeer`，并只
+   为 `/usr/bin/calc` 和 `/usr/bin/notes` 放行 `creds_confine2`；记录
+   `N00_LAUNCHER_COMPAT event=invoker value=<pid> [exe_md5=<md5>]` 与
+   `N00_LAUNCHER_COMPAT event=app name=<calc|notes> value=<pid>`。
+2. **给预热的 MApplication 使用本地主题**——拦截两个 `MTheme` 构造函数入口，把
+   M booster 预热缓存 MApplication 时使用的 `MTheme::RemoteTheme`（ARM 默认值）改为
+   `MTheme::LocalTheme`。direct invoker 通过 `-local-theme` 得到同一个本地主题；见
+   [快照内的启动参数与预热的 MApplication](#快照内的启动参数与预热的-mapplication)。
 
 `LD_PRELOAD` 会被 fork 出来的 boosted 应用继承，因此适配器也会映射到应用进程中。
-两项受审查的 confinement 请求处理完毕后，适配器不再拦截：应用进程中之后的所有
-`creds_*` 调用都转发给真正的 `libcreds.so.2`，应用自身的凭证使用保持原样。只有上面的
-invoker/守护进程交互被适配。single-instance 激活 invoker 会在宿主再次检查前退出，
+两项受审查的 confinement 请求处理完毕后，凭证侧不再拦截：应用进程中之后的所有
+`creds_*` 调用都转发给真正的 `libcreds.so.2`，应用自身的凭证使用保持原样。只有上面
+的 invoker/守护进程交互被适配。single-instance 激活 invoker 会在宿主再次检查前退出，
 因此 invoker 审计行会携带锁定的可执行文件摘要。
 
 任何被拒绝的凭证/约束请求、意外事件名、并非存活锁定 invoker 的 invoker PID，或为
@@ -49,22 +56,36 @@ invoker/守护进程交互被适配。single-instance 激活 invoker 会在宿�
 安全模型，只是两个应用范围内的受限实验。`launcher-compat-guest.c` 由
 `build-launcher-compat.sh` 生成 ARMv7 构建，并登记在发布用预构建 helper 清单中。
 
-## 快照内的启动参数
+## 快照内的启动参数与预热的 MApplication
 
 PR1.3 的 `.desktop` 与 D-Bus `.service` Exec 行尚未带有本 480×864 QEMU 画面所需的
-raster/local-theme 参数（共享主题属于下一阶段）。guest 设置只向以下四个快照内文件
-追加这些参数：
+local-theme 选项（共享主题属于下一阶段）。guest 设置只向以下四个快照内文件追加
+`-local-theme`：
 
 - `/usr/share/applications/calc.desktop`
 - `/usr/share/dbus-1/services/com.nokia.calc.service`
 - `/usr/share/applications/notes.desktop`
 - `/usr/share/dbus-1/services/com.nokia.notes.service`
 
-Notes 服务的 Exec 行还额外追加 `-showWindow`。这是有记录的临时绕行：经原版启动链时，
-D-Bus `openNote` 激活请求未能使 Notes 窗口出现（见受阻项）。最终的完整 Exec 行由验证器
-逐字比对。
+Qt 图形系统**不**通过 `-graphicssystem` 参数传入。applauncherd 环境已带有
+`QT_GRAPHICSSYSTEM=raster`（以及 `M_FORCE_LOCAL_THEME=1`），Qt 对预热的 MApplication
+和 boosted 应用都会读取它。这一点很重要：`MComponentCachePrivate::canUseCachedApp()`
+把 `-graphicssystem` 当作“额外参数”——带这个参数时，Notes/Calculator 会在 M booster
+交接之后丢弃预热的 MApplication 并重新构造一个 QApplication。这会销毁预热阶段的
+事件分发器，而 QtDBus 会话总线 socket notifier 正挂在它上面；新的 `MInputContext`
+通过旧连接发出 Maliit 地址查询，却收不到回复（25 s 超时加上 6 s 重试，使首个可用
+连接推迟到编辑区点击后约一分钟），所以第一次 `showInputMethod()` 是空操作。让缓存
+被复用则保留预热的 MApplication、它的 QtDBus 分发和已连好的输入上下文：现在点击
+编辑区第一次就能弹出键盘（`run.Ou8nhs`）。
 
-两处绕行共同完成应用分发：
+复用路径有一个副作用，由适配器的主题 shim 修正：缓存中的 `MTheme` 实例是在预热时
+以 `MTheme::RemoteTheme`（ARM 默认值）创建的，而 `MComponentData::reinit()` 在复用
+路径上会解析 `-local-theme` 参数，却不把解析出的 theme service 应用到已有 MTheme
+上。本 QEMU 环境无法提供远程主题的 pixmap，窗口会画成红色“无效 pixmap”填充。在
+`MTheme` 构造时强制 `LocalTheme`，boosted 应用就得到与 direct invoker 用
+`-local-theme` 创建的相同的本地 Blanco 主题。
+
+两处已记录的绕行共同完成应用分发：
 
 - `calc.desktop` 在快照内追加 `--single-instance --wait-term` 并删除
   `X-Maemo-Service=com.nokia.calc` 行。否则 Home 会使用 MApplication 的 D-Bus
@@ -75,11 +96,6 @@ D-Bus `openNote` 激活请求未能使 Notes 窗口出现（见受阻项）。�
   `X-Maemo-Method=...openNote` 行，使 Home 像 Calculator 一样直接执行其 Exec 行，
   而不是调用 notes 服务。Notes 服务 Exec 行追加 `-showWindow`，否则经原版链的
   D-Bus `openNote` 激活请求无法使 Notes 窗口出现。
-
-由于 single-instance invoker 在抬升已有窗口后立即退出，适配器会在审计行中记录 invoker
-可执行文件摘要（`event=invoker value=<pid> exe_md5=<md5>`）。只有摘要为锁定的
-`/usr/bin/invoker` 摘要时才接受已退出的 invoker PID；仍存活的 invoker 照旧检查
-`/proc/<pid>/exe` 及 MD5。
 
 同一 QEMU 适配还包括两处环境细节：
 
@@ -92,7 +108,7 @@ D-Bus `openNote` 激活请求未能使 Notes 窗口出现（见受阻项）。�
 ## 运行
 
 以下命令已作为可选模式实现，不属于默认回归集合。Calculator 已通过；基于 Notes 的
-诊断仍会停在键盘受阻项：
+诊断现在能弹出键盘并通过功能检查，但仍会在下面描述的键盘转场门禁处失败：
 
 ```sh
 HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic
@@ -125,68 +141,53 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
 | Calculator `2 + 3 = 5` 与返回 | 通过——`FIVE_RGB` 锁定画面一致，边缘滑动返回原版 Home 画面。 |
 | Calculator 同实例恢复 | 通过——返回 Home 后点击 Calculator 图标会启动第二个原版 invoker，快照的 `--single-instance` 路径由锁定的 single-instance 插件抬升已有窗口（`01000002`，PID 仍为 480）。新 invoker 随即退出；其适配器授权只有在带锁定可执行文件摘要时才被接受。最后的边缘滑动返回 Home。 |
 | 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场）保持通过。 |
-| 中文启动器运行 | 受阻——`--launcher-chinese-headless-diagnostic` 启动了原版启动器与 boosted Notes（PID 528），但键盘窗口在全部 7 个阶段均为 `map=0`。`layout_en` 之后前台变成 Home 而非 Notes（本应落在缺失键盘上的点击），因此验证器停在 “original Notes window is not focused in Chinese run”。 |
+| 经原版链的 Notes | 部分通过——boosted Notes（`run.Ou8nhs` 中 PID 493）打开原版 “Add your first note” 画面与编辑器；点击编辑区后 Maliit 键盘窗口（`00a00002`）映射（`map=2`），探针输入 `Qemu` 并测得真实文本响应与 Backspace，保存的笔记从真实 Notes 数据库回读（`51656D75`），大写/小写/符号/重开键盘像素哈希与锁定布局一致，弹窗带干净，每个阶段的原版启动器/Notes 身份检查都通过。 |
+| Notes 键盘显示/隐藏转场 | 失败——严格的 show/hide 运动门禁在 `run.Ou8nhs` 的四个转场中都发现全黑帧：show 20 个采样 / 0.26 s，hide-save 7 / 0.09 s，show-again 29 / 0.39 s，hide-cancel 5 / 0.06 s（direct 基线 `run.8pLBxg`：0 个）。黑色帧是键盘滑入动画刚结束时出现的整屏清空，随后前一帧又回来。原因尚未查明。 |
+| 中文启动器运行 | 在 MApplication 复用修复后尚未重新验证。早先的运行（`run.EdP1M6`）受阻于当时未映射的键盘；英文探针现已能映射键盘，其对应的中文运行仍需执行。 |
 
 本稿中仍受阻的项：
 
-1. **Notes 键盘输入。** 借助 `-showWindow` 绕行，Notes 可以打开原版 “Add your first note”
-   画面与编辑器，boosted Notes 的进程/模块身份也通过校验（环境中
-   `QT_IM_MODULE=MInputContext`，且映射了 `libminputcontext.so`）；但 Maliit 键盘窗口
-   始终 `map=0`（同一诊断的 direct 路径会映射键盘），因此没有按键能进入 Notes：英文
-   键盘探测停在保存文本检查，中文拼音探测也无法验证。若不加 `-showWindow`，Notes 窗口
-   经该链根本不会出现。
+1. **键盘显示/隐藏的全黑闪烁。** 键盘能够出现，所有输入/保存/像素/身份检查都通过，
+   但 direct 路径以 0 个黑采样通过的转场门禁，在这里每次键盘转场都报全黑帧。门禁仍
+   保持严格。
+2. **中文 Notes 输入/保存。** 转场门禁解决后，还需对修复后的链重新运行中文拼音探针。
 
-当前证据显示：
+目前证据对 show 路径根因的说明：
 
-- boosted Notes 进程在会话总线上拥有 `com.nokia.notes` 名称
-  （GetConnectionUnixProcessID 返回其 PID），但对这个名称的 Introspect 调用以
-  `NoReply` 超时；direct 模式的实例会应答。Calculator 之前遇到的 MApplication
-  `launch` 调用也一样；Calculator 恢复路径现已通过原版 single-instance 选项绕开
-  该调用；
-- 输入上下文在 **M booster 预热**阶段（点击 Notes 图标之前）就已创建：打开
-  `QDBUS_DEBUG=1` 后，启动器日志在点击前就已出现对 `org.maliit.server`
-  `/org/maliit/server/address` 的 `Properties.Get` 成功；`/proc/<booster-m>/maps`
-  已包含 `libminputcontext.so`，其环境中也有 `QT_IM_MODULE=MInputContext`。
-  点击后 `pidof notes` 与 `booster-m` 的 PID 相同：booster 进程本身就地变成应用，
-  因此带着这个预热的输入上下文。该 booster 也已连接到公告的 Maliit 私有总线；
-- Maliit 服务日志在点击编辑区前后逐字节相同：键盘样式与 MIm* 控件在 IME 启动时就
-  已建好。点击后 IME 日志没有新行，键盘窗口（`00a00002`）保持 `map=0`，show 区间
-  内录下的运动帧也没有任何一帧包含键盘（同一探针在 direct 路径会映射 `00c00002`）；
-- 在**真实**诊断流程内加入探针（仅测试用的临时探针动态库，经启动器适配器加载，事后
-  仓库保持干净）后，记录到点击编辑区之后的完整客户端路径：
+- 在 Exec 行带 `-graphicssystem raster` 时（本次修改之前的状态），在真实诊断中加入
+  临时探针动态库后，记录到点击编辑区之后的完整客户端路径：
   `MInputContext::setFocusWidget(view)` → `activateContext` +
-  `updateWidgetInformation` → `QApplication::inputContext`/`focusWidget`（同一个
-  view）→ `MInputContext::setFocusWidget(view)` →
+  `updateWidgetInformation` → `QApplication::inputContext`/`focusWidget` →
+  `MInputContext::setFocusWidget(view)` →
   `MInputMethodState::requestSoftwareInputPanel` →
-  `Maliit::requestInputMethodPanel` → `MInputContext::filterEvent`（事件类型 199
-  `RequestSoftwareInputPanel`）→ `GlibDBusIMServerProxy::showInputMethod`。
-  因此 boosted 进程确实走到了客户端的 show 调用；这不是 IME 侧拒绝映射；
-- 但该 show 调用在同一进程内没有产生 D-Bus 消息：`showInputMethod` 入口之后没有
-  `dbus_connection_send`/`dbus_message_new_method_call`，而同一进程的其他 QDBus
-  流量有这些日志，且被拦截的真实符号已确认非空。同一次运行稍后代理重新连接：
-  `GlibDBusIMServerProxy::connectToDBus` → 地址 `Get` → `openDBusConnection` →
-  `dbus_g_proxy_new_for_peer` → `MInputContext::onDBusConnection`，大约在点击后
-  44 秒。目前的解释是：M booster 预热阶段建立的私有 D-Bus-glib 连接在点击时已不可
-  用，所以客户端 show 请求没有发出进程。
+  `Maliit::requestInputMethodPanel` → `MInputContext::filterEvent`（类型 199）→
+  `GlibDBusIMServerProxy::showInputMethod`；但 show 入口之后没有
+  `dbus_connection_send`，D-Bus-glib 的地址回复在点击后约 25–50 s 才到达。原因是重建
+  的 QApplication：它新的 event dispatcher 并不拥有预热时创建的 QtDBus 会话总线
+  `QSocketNotifier`，所以回复一直未能及时分发。
+- 去掉 `-graphicssystem` 参数后，缓存 MApplication 被保留（`MComponentCache` 复用
+  路径）。M booster 预热时创建的 `MInputContext`（已连接到公告的 Maliit 私有总线）
+  在编辑器获得焦点时仍存活；第一次点击的 `showInputMethod()` 成功发送并弹出键盘。
+  加上 `MTheme` shim 后，原来的本地 Blanco 主题恢复（标题栏、Save、`+` 图标），不再
+  出现远程主题 pixmap 失效造成的红色占位填充。
+- 每次键盘转场把整屏清成黑色 0.06–0.39 s 的原因仍未知。两种模式下 IME 服务完全
+  相同；每次观察时 Notes、键盘与 pid-0 覆盖窗口的 X11 几何/映射状态都与 direct 基线
+  一致。
 
-所以插件初始化与私有总线连接在预热时存在，编辑区获得焦点后整条 MeeGoTouch show 路径
-都会执行、show 请求也发出了——但那一刻客户端到 Maliit 服务器的连接不可用。预热的连接
-为何丢失、如何在用户输入之前重建，仍未解决。
+关于更早观察的更正：一个没有启动虚拟方向提供器的简化探针脚本（屏幕保持旋转，键盘
+探针坐标的点击根本没点中）曾让人以为 show 路径从未到达。那些观察予以撤回。（另外，
+曾尝试拦截 `QApplication::notify`，但会让 M booster 预热停滞，已移除。）
 
-关于更早观察的更正：一个没有启动虚拟方向提供器的简化探针脚本（屏幕保持旋转，键盘探针
-坐标的点击根本没点中）曾让人以为 show 路径从未到达。那些观察予以撤回；上面的诊断是在
-真实诊断流程内、方向状态完整并带时间戳的探针下重新得到的。（另外，曾尝试拦截
-`QApplication::notify`，但会让 M booster 预热停滞，已移除。）
-
-由于 Notes 受阻，本阶段**未被接受**，PR 保持草稿状态。这里没有任何设备侧结论：它仍是
+由于转场闪烁，本阶段仍**未被接受**，PR 保持草稿状态。这里没有任何设备侧结论：它仍是
 QEMU 实验。
 
 ## 尚未覆盖
 
 - 共享主题（PR 2.2）：本模式仍使用 `-local-theme` 与 `QT_GRAPHICSSYSTEM=raster`；
   splash 与动画交接（PR 2.3）保持关闭。
-- E booster 应用、`--type=e` 以及 Calculator/Notes 之外的任何应用。
-- 中文 Notes 输入/保存：原版启动器运行遇到同一键盘受阻项（见上表）；direct 的
-  `--chinese-headless-diagnostic` 基线保持不变。
-- 性能成对测量：本阶段尚无 READY/冷启动/热恢复的成对计时；启动期间 Qt 预热开销未在此测量。
-- 物理显示/输入行为、帧率、持久 profile 与非快照使用。
+- E-booster 应用、`--type=e`，以及 Calculator 与 Notes 之外的任何应用。
+- 经原版链的中文 Notes 输入/保存（在 MApplication 复用修改后尚未重新验证）；direct
+  的 `--chinese-headless-diagnostic` 基线不变。
+- 性能配对：本阶段尚无 READY / 冷启动 / 热恢复配对计时；启动期间的 Qt 预热开销未在
+  此测量。
+- 物理显示/输入行为、帧率、持久化配置与非快照使用。

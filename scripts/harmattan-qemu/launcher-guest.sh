@@ -23,12 +23,13 @@ launcher_patch_exec_file() {
     launcher_exec_file=$1
     launcher_exec_app=$2
     launcher_exec_pattern=$3
-    grep -q -- '-local-theme -graphicssystem raster' "$launcher_exec_file" && return 0
+    grep -q -- '-local-theme' "$launcher_exec_file" && return 0
     sed -e "$launcher_exec_pattern" "$launcher_exec_file" > /tmp/n00-launcher-desktop.tmp
     chown 0:0 /tmp/n00-launcher-desktop.tmp
     chmod 0644 /tmp/n00-launcher-desktop.tmp
     mv /tmp/n00-launcher-desktop.tmp "$launcher_exec_file"
-    grep -q -- '-local-theme -graphicssystem raster' "$launcher_exec_file"
+    grep -q -- '-local-theme' "$launcher_exec_file"
+    ! grep -q -- '-graphicssystem' "$launcher_exec_file"
     grep -q -- "--type=m /usr/bin/$launcher_exec_app" "$launcher_exec_file"
 }
 
@@ -66,15 +67,23 @@ prepare_original_launcher() {
     # appended to the two snapshot-local desktop entries only.
     # Home may dispatch through the .desktop entry or the D-Bus service that
     # shares X-Maemo-Service; both original Exec lines must carry the same
-    # snapshot-local raster/local-theme arguments.
+    # snapshot-local local-theme argument.
+    # The Qt graphics system comes from QT_GRAPHICSSYSTEM=raster in the
+    # applauncherd environment instead of a -graphicssystem argument: that
+    # argument makes MComponentCache drop the prewarmed MApplication, and the
+    # recreated QApplication leaves the QDBus connection's socket notifiers on
+    # the destroyed prewarm event dispatcher (the new input context then never
+    # receives its Maliit address lookup reply).  With raster in the
+    # environment the prewarmed MApplication is reused, keeping QDBus dispatch
+    # and the input context connection alive.
     launcher_patch_exec_file /usr/share/applications/calc.desktop calc \
-        's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance --wait-term |; s|\(/usr/bin/calc\)$|\1 -local-theme -graphicssystem raster|; /^X-Maemo-Service=/d'
+        's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance --wait-term |; s|\(/usr/bin/calc\)$|\1 -local-theme|; /^X-Maemo-Service=/d'
     launcher_patch_exec_file /usr/share/dbus-1/services/com.nokia.calc.service calc \
-        's|\(/usr/bin/calc\)$|\1 -local-theme -graphicssystem raster|'
+        's|\(/usr/bin/calc\)$|\1 -local-theme|'
     launcher_patch_exec_file /usr/share/applications/notes.desktop notes \
-        's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance |; s|\(/usr/bin/notes\) -showWindow|\1 -local-theme -graphicssystem raster -showWindow|; /^X-Maemo-Method=/d'
+        's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance |; s|\(/usr/bin/notes\) -showWindow|\1 -local-theme -showWindow|; /^X-Maemo-Method=/d'
     launcher_patch_exec_file /usr/share/dbus-1/services/com.nokia.notes.service notes \
-        's|\(/usr/bin/notes\)$|\1 -local-theme -graphicssystem raster -showWindow|'
+        's|\(/usr/bin/notes\)$|\1 -local-theme -showWindow|'
     mkdir -p /var/run/single-instance-locks
     chown 29999:29999 /var/run/single-instance-locks
     chmod 0700 /var/run/single-instance-locks

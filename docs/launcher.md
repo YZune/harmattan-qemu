@@ -5,9 +5,11 @@
 This is a work-in-progress, opt-in experiment. It restores the original PR1.3
 `invoker → applauncherd → M/E Booster → application` launch chain in this QEMU
 guest without changing the default direct-invoker path. **The Calculator
-diagnostic now passes end to end; the Notes keyboard diagnostic is still
-blocked, so the stage is not complete**: see
-[what is verified and what is blocked](#what-is-verified-and-what-is-blocked).
+diagnostic passes end to end. In original mode the Notes keyboard probe now
+shows the Maliit keyboard and passes every typing, save, read-back and pixel
+check; the strict keyboard show/hide motion gate still fails because each
+transition contains a short full-black flash, so the stage is not accepted
+yet**: see [what is verified and what is blocked](#what-is-verified-and-what-is-blocked).
 
 ## What the mode restores
 
@@ -33,27 +35,34 @@ runs them from a disposable snapshot:
   X11 window ownership and the adapter audit trail together; the original
   direct-mode checks are unchanged and still apply to the default path.
 
-## The QEMU-only credential adapter
+## The QEMU-only launcher adapter
 
 The stock invoker aborts with `Security credential check failed` on this
 kernel/userspace pairing: the Aegis launch grant used by the real device is not
 available. `n00-launcher-compat.so` is preloaded into **applauncherd** (not
-invoker) and is the only QEMU-specific piece of the chain:
+invoker) and is the only QEMU-specific piece of the chain. It has two narrow
+jobs:
 
-- it redirects `applauncherd-launcher::access` to `UID::user`;
-- it implements `creds_getpeer` for a same-UID peer whose `/proc/<pid>/exe` is
-  `/usr/bin/invoker`, and `creds_confine2` for `/usr/bin/calc` and
-  `/usr/bin/notes` only;
-- it logs `N00_LAUNCHER_COMPAT event=invoker value=<pid> [exe_md5=<md5>]` and
-  `N00_LAUNCHER_COMPAT event=app name=<calc|notes> value=<pid>`.
+1. **Credential grant** — it redirects `applauncherd-launcher::access` to
+   `UID::user`; implements `creds_getpeer` for a same-UID peer whose
+   `/proc/<pid>/exe` is `/usr/bin/invoker`, and `creds_confine2` for
+   `/usr/bin/calc` and `/usr/bin/notes` only; and logs
+   `N00_LAUNCHER_COMPAT event=invoker value=<pid> [exe_md5=<md5>]` and
+   `N00_LAUNCHER_COMPAT event=app name=<calc|notes> value=<pid>`.
+2. **Local theme for the prewarmed MApplication** — it interposes the two
+   `MTheme` constructor entry points and maps `MTheme::RemoteTheme` (the ARM
+   default the M booster uses when it prewarms the cached MApplication) to
+   `MTheme::LocalTheme`. The direct invoker gets the same local theme through
+   `-local-theme`; see
+   [snapshot-local launch arguments](#snapshot-local-launch-arguments-and-the-prewarmed-mapplication).
 
 `LD_PRELOAD` is inherited by the forked boosted application, so the adapter is
 also mapped in it. After the two reviewed confinement requests have been
-decided, the adapter stops intercepting: every further `creds_*` call in the
-application process is forwarded to the real `libcreds.so.2`, so the app's own
-credential use is unchanged. Only the invoker/daemon exchange above is
-adapted. The invoker audit line carries the pinned executable digest because a
-single-instance activation invoker exits before the host inspects it again.
+decided, the credential side stops intercepting: every further `creds_*` call
+in the application process is forwarded to the real `libcreds.so.2`, so the
+app's own credential use is unchanged. Only the invoker/daemon exchange above
+is adapted. The invoker audit line carries the pinned executable digest because
+a single-instance activation invoker exits before the host inspects it again.
 
 Any rejected credential or confinement request, an unexpected event name, an
 invoker PID that is not a live pinned invoker, or an app grant for another PID
@@ -62,11 +71,11 @@ real device's security model; it is a bounded, two-application experiment.
 `launcher-compat-guest.c` is built for ARMv7 by `build-launcher-compat.sh` and
 also registered in the release prebuilt-helper manifest.
 
-## Snapshot-local launch arguments
+## Snapshot-local launch arguments and the prewarmed MApplication
 
 The PR1.3 `.desktop` and D-Bus `.service` Exec lines do not carry the
-raster/local-theme arguments that this 480×864 QEMU surface needs yet (shared
-theme is the next stage). The guest setup appends them to the four
+local-theme option that this 480×864 QEMU surface needs yet (shared theme is
+the next stage). The guest setup appends `-local-theme` to the four
 snapshot-local files only:
 
 - `/usr/share/applications/calc.desktop`
@@ -74,29 +83,46 @@ snapshot-local files only:
 - `/usr/share/applications/notes.desktop`
 - `/usr/share/dbus-1/services/com.nokia.notes.service`
 
+The Qt graphics system is **not** passed as a `-graphicssystem` argument. The
+applauncherd environment carries `QT_GRAPHICSSYSTEM=raster` (and
+`M_FORCE_LOCAL_THEME=1`), which Qt reads for the prewarmed MApplication and for
+the boosted application alike. This matters because
+`MComponentCachePrivate::canUseCachedApp()` treats `-graphicssystem` as an
+"extra parameter": with that argument Notes/Calculator discard the prewarmed
+MApplication and construct a fresh QApplication after the M booster
+hand-over. That destroys the prewarm event dispatcher that owns the QtDBus
+session-bus socket notifiers; the new `MInputContext` sends its Maliit address
+lookup over the old connection but never receives the reply (the 25 s timeout
+and its 6 s retry delayed the first usable connection to roughly a minute after
+the editor tap), so the first `showInputMethod()` was a no-op. Letting the
+cache be reused keeps the prewarmed MApplication, its QtDBus dispatch and its
+already connected input context: the editor tap now maps the keyboard on the
+first try (run `run.Ou8nhs`).
+
+The reuse path has one side effect that the adapter's theme shim repairs: the
+cached `MTheme` instance was created during prewarm with
+`MTheme::RemoteTheme` (the ARM default), and `MComponentData::reinit()` parses
+the `-local-theme` argument but does not apply the parsed theme service on the
+reuse path. Remote theme pixmap delivery is not available in this QEMU
+environment, so the window painted the red "invalid pixmap" fill. Forcing
+`LocalTheme` at `MTheme` construction gives the boosted application the same
+local Blanco theme the direct invoker creates with `-local-theme`.
+
 Two documented workarounds complete the dispatch:
 
 - `calc.desktop` gains `--single-instance --wait-term` and its
-  `X-Maemo-Service=com.nokia.calc` line is removed in the snapshot. Without
-  that, Home uses the MApplication D-Bus `launch` call, which gets no reply in
-  the boosted process; the original invoker's `--single-instance` option instead
-  uses the pinned `single-instance` plugin, whose X11 `_NET_ACTIVE_WINDOW`
-  activation raises the existing Calculator window and keeps its PID.
-- `notes.desktop` also gains `--single-instance` and loses its
-  `X-Maemo-Method=...openNote` line in the snapshot, so Home executes its Exec
-  line directly like Calculator rather than calling the notes service. The
-  Notes service Exec line additionally gets `-showWindow`; through the original
-  chain the D-Bus `openNote` activation request did not bring up the Notes
-  window without it. The resulting Exec lines are compared exactly by the
-  validator.
+  `X-Maemo-Service=com.nokia.calc` line is removed in the snapshot. Without it
+  Home uses the MApplication D-Bus `launch` call, which has no reply in the
+  boosted process; the original invoker's `--single-instance` option lets the
+  pinned single-instance plugin raise the existing Calculator window through
+  X11 `_NET_ACTIVE_WINDOW` and keeps its PID.
+- `notes.desktop` also gets `--single-instance` and loses
+  `X-Maemo-Method=...openNote`, so Home executes its Exec line directly like
+  Calculator instead of calling the notes service. The notes service Exec line
+  gains `-showWindow`, because the D-Bus `openNote` activation request did not
+  bring up the Notes window through the chain.
 
-Because the single-instance invoker exits as soon as it has raised the existing
-window, the adapter records the invoker executable digest in its audit line
-(`event=invoker value=<pid> exe_md5=<md5>`). A dead invoker PID is accepted
-only with the pinned `/usr/bin/invoker` digest; a live invoker still has its
-`/proc/<pid>/exe` and `/proc/<pid>/exe` MD5 checked as before.
-
-Two more environment details are part of the same QEMU adaptation:
+Two further environment details belong to the same QEMU adaptation:
 
 - the daemon receives `DBUS_STARTER_BUS_TYPE=session` and
   `DBUS_STARTER_ADDRESS=unix:path=/tmp/n00-shell-session-bus`, because
@@ -108,8 +134,9 @@ Two more environment details are part of the same QEMU adaptation:
 ## Run it
 
 These commands are implemented as an opt-in mode and are not part of the
-default regression set. Calculator passes; the Notes-based ones still stop at
-the keyboard blocker below:
+default regression set. Calculator passes; the Notes-based ones now show the
+keyboard and pass the functional checks but still fail the keyboard transition
+gate described below:
 
 ```sh
 HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic
@@ -145,78 +172,52 @@ Verified in the recorded runs (see the [validation record](launcher-validation.j
 | Calculator `2 + 3 = 5` and return | PASS — the `FIVE_RGB` pin matches and the edge swipe returns to the original Home frame. |
 | Calculator same-instance resume | PASS — after returning to Home, the Calculator icon tap starts a second original invoker which the snapshot `--single-instance` path lets the pinned single-instance plugin raise the existing window (`01000002`, same PID 480). The new invoker exits; its adapter grant is accepted only with the pinned executable digest. The final edge swipe returns to Home. |
 | Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions) still passes unchanged. |
-| Chinese launcher run | BLOCKED — `--launcher-chinese-headless-diagnostic` starts the original launcher and boosted Notes (PID 528), but the keyboard window is `map=0` in all seven stages. After `layout_en` the active window is Home instead of Notes (a tap meant for the missing keyboard), so the validator stops at "original Notes window is not focused in Chinese run". |
+| Notes through the original chain | PARTIAL — boosted Notes (PID 493 in `run.Ou8nhs`) opens its original "Add your first note" screen and editor; after the editor tap the Maliit keyboard window (`00a00002`) is mapped (`map=2`), the probe types `Qemu` with real text responses and Backspace, the saved note is read back from the real Notes database (`51656D75`), the uppercase/lowercase/symbol/reopen keyboard pixel hashes match the pinned layouts, the popup band is clean, and the original launcher/Notes identity checks pass for every stage. |
+| Notes keyboard show/hide transitions | FAIL — the strict show/hide motion gate finds full-black frames in all four transitions of `run.Ou8nhs`: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s (direct baseline `run.8pLBxg`: 0 samples). The black frame is a whole-screen clear that appears right after the keyboard slide animation ends; after it the previous frame returns. Cause not yet identified. |
+| Chinese launcher run | NOT REVALIDATED after the MApplication-reuse change. The earlier run (`run.EdP1M6`) was blocked by the then-unmapped keyboard; with the keyboard now mapping in English its Chinese counterpart still has to be run. |
 
 Still blocked in this draft:
 
-1. **Notes keyboard input.** With the `-showWindow` workaround Notes opens its
-   original "Add your first note" screen and its editor, and process/module
-   identity for the boosted Notes passes (`QT_IM_MODULE=MInputContext` in its
-   environment, `libminputcontext.so` mapped). However the Maliit keyboard
-   window stays unmapped (in the same diagnostic the direct path maps it), so
-   no key reaches Notes: the English keyboard probe stops at the saved-text
-   check, and the Chinese Pinyin probe cannot be validated. Without
-   `-showWindow`, the Notes window does not come up at all through the chain.
+1. **Keyboard show/hide black flash.** The keyboard appears and every typing /
+   save / pixel / identity check passes, but the motion gate that the default
+   path passes with zero black samples reports a full-black flash in every
+   keyboard transition. The gate is kept strict.
+2. **Chinese Notes typing/saving.** Once the transition gate is resolved the
+   Chinese Pinyin probe has to be rerun against the fixed chain.
 
-What the current evidence shows about that blocker:
+What the current evidence shows about the show-path root cause:
 
-- the boosted Notes process owns the `com.nokia.notes` name on the session bus
-  (GetConnectionUnixProcessID answers with its PID), yet an Introspect call to
-  that name times out with `NoReply`; the direct-mode instance answers. The
-  same holds for the MApplication `launch` call that Calculator used to hit;
-  the Calculator resume path now avoids that call through the original
-  single-instance option;
-- the M-input context is created during **M booster prewarm**, before the Notes
-  icon tap: with `QDBUS_DEBUG=1` the launcher log already shows the
-  `Properties.Get` on `org.maliit.server` `/org/maliit/server/address`
-  succeeding before the tap, and `/proc/<booster-m>/maps` already contains
-  `libminputcontext.so` while `QT_IM_MODULE=MInputContext` is in its
-  environment. After the tap `pidof notes` is the same PID as `booster-m`: the
-  booster process itself becomes the application, so it carries that
-  prewarmed input context. The booster is also connected to the advertised
-  Maliit private bus;
-- the Maliit server log is byte-identical before and after the editor tap: the
-  keyboard styles and MIm* widgets are already built when the IME starts. After
-  the tap the IME log gains no line, the keyboard window (`00a00002`) stays
-  `map=0`, and none of the recorded motion frames during the show interval
-  contains a keyboard (the same probe on the direct path maps `00c00002`);
-- instrumentation inside the **real** diagnostic flow (temporary probe-only
-  libraries loaded through the launcher adapter for testing, with the repo
-  left clean afterwards) recorded the complete client-side path after the
-  editor tap: `MInputContext::setFocusWidget(view)` → `activateContext` +
-  `updateWidgetInformation` → `QApplication::inputContext`/`focusWidget` (the
-  same view) → `MInputContext::setFocusWidget(view)` →
-  `MInputMethodState::requestSoftwareInputPanel` →
-  `Maliit::requestInputMethodPanel` → `MInputContext::filterEvent` with event
-  type 199 (`RequestSoftwareInputPanel`) → `GlibDBusIMServerProxy::showInputMethod`.
-  So the boosted process does reach the client-side show call; this is not an
-  IME-side map refusal;
-- that show call did not produce a D-Bus message in the same process: no
-  `dbus_connection_send`/`dbus_message_new_method_call` followed the
-  `showInputMethod` entry, although the same process logs them for its other
-  QDBus traffic and the interposed real symbols were verified non-null. Later
-  in the same run the proxy reconnects: `GlibDBusIMServerProxy::connectToDBus`
-  → address `Get` → `openDBusConnection` → `dbus_g_proxy_new_for_peer` →
-  `MInputContext::onDBusConnection`, roughly 44 s after the tap. The working
-  interpretation is that the private D-Bus-glib connection created during
-  M-booster prewarm is not usable by tap time, so the client-side show request
-  never leaves the process.
-
-So the plugin initialisation and the private-bus connection existed at prewarm,
-the whole MeeGoTouch show path runs after the editor gains focus and the show
-request is made — but the client's connection to the Maliit server is not
-usable at that moment. Why the prewarmed connection is lost and how to
-re-establish it before the user types is unresolved.
+- With `-graphicssystem raster` in the Exec line (the state before this
+  change), temporary probe libraries loaded into the real diagnostic showed
+  the complete client-side show path after the editor tap —
+  `MInputContext::setFocusWidget(view)` → `activateContext` +
+  `updateWidgetInformation` → `QApplication::inputContext`/`focusWidget` →
+  `MInputContext::setFocusWidget(view)` → `MInputMethodState::requestSoftwareInputPanel`
+  → `Maliit::requestInputMethodPanel` → `MInputContext::filterEvent` (type 199)
+  → `GlibDBusIMServerProxy::showInputMethod` — but no `dbus_connection_send`
+  followed the show entry, and the D-Bus-glib address reply arrived roughly
+  25–50 s after the tap. The recreated QApplication was the cause: its new
+  event dispatcher did not own the QtDBus session-bus `QSocketNotifier`
+  instances created during prewarm, so replies never dispatched in time.
+- Dropping the `-graphicssystem` argument keeps the cached MApplication (the
+  `MComponentCache` reuse path). The prewarmed `MInputContext`, created during
+  M booster prewarm and connected to the advertised Maliit private bus, is
+  then still alive when the editor gains focus; the first tap's
+  `showInputMethod()` sends and the keyboard maps. With the `MTheme` shim the
+  original local Blanco theme returns (title bar, Save, `+` icon) instead of
+  the red placeholder fill caused by the broken remote theme pixmap path.
+- Why each keyboard transition then clears the whole screen to black for
+  0.06–0.39 s is not known yet. The IME server is identical in both modes and
+  the X11 window geometry/map state of Notes, keyboard and the pid-0 overlay
+  window matches the direct baseline at every observation.
 
 A caution about earlier observations: a reduced probe harness that skipped the
 virtual orientation provider (so the screen stayed rotated and taps at the
 keyboard-probe coordinates hit nothing) had suggested that the show path was
-never reached. Those observations are retracted; the diagnostics above were
-re-run inside the real diagnostic with the orientation state intact and with
-timestamped probes. (Interposing `QApplication::notify` had also stalled the M
-booster prewarm and was removed.)
+never reached. Those observations are retracted. (Interposing
+`QApplication::notify` had also stalled the M booster prewarm and was removed.)
 
-Because of the Notes blocker this stage is **not accepted** and the PR is a
+Because of the transition flash this stage is **not accepted** and the PR is a
 draft. Nothing here is a device claim: this remains a QEMU experiment.
 
 ## Not covered yet
@@ -225,9 +226,9 @@ draft. Nothing here is a device claim: this remains a QEMU experiment.
   `QT_GRAPHICSSYSTEM=raster`. Splash and animation handoff (PR 2.3) stay off.
 - E-booster applications, `--type=e`, and any application other than Calculator
   and Notes.
-- Chinese Notes typing/saving: the original-launcher run reaches the same keyboard
-  blocker (see the table); the direct `--chinese-headless-diagnostic` baseline is
-  unchanged.
+- Chinese Notes typing/saving through the original chain (not revalidated
+  after the MApplication-reuse change); the direct `--chinese-headless-diagnostic`
+  baseline is unchanged.
 - Performance pairs: the stage has no READY / cold-start / warm-resume paired
   timings yet; the Qt prewarm cost during startup is not measured here.
 - Physical display/input behavior, frame rate, persistent profiles and
