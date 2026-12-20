@@ -12,7 +12,7 @@ user_profile=${HARMATTAN_USER_PROFILE:-}
 startup_waits=${HARMATTAN_UI_STARTUP_WAITS:-}
 if [ -z "$startup_waits" ]; then
     case "$mode" in
-        interactive|--startup-headless-diagnostic|--usability-diagnostic|--usability-headless-diagnostic) startup_waits=ready ;;
+        interactive|--startup-headless-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic) startup_waits=ready ;;
         *) startup_waits=fixed ;;
     esac
 fi
@@ -91,15 +91,15 @@ case "$mode" in
         test "$#" -ge 2 && test -n "$user_profile" || {
             echo '--install-packages requires HARMATTAN_USER_PROFILE and one or more reviewed .deb paths.' >&2; exit 2;
         } ;;
-    interactive|--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--smoke|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-diagnostic|--calculator-headless-diagnostic|--orientation-diagnostic|--orientation-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic|--performance-diagnostic|--performance-headless-diagnostic) ;;
-    *) echo "Usage: sh $0 [--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--smoke|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-diagnostic|--calculator-headless-diagnostic|--orientation-diagnostic|--orientation-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic|--performance-diagnostic|--performance-headless-diagnostic]" >&2; exit 2 ;;
+    interactive|--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--chinese-profile-diagnostic|--smoke|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-diagnostic|--calculator-headless-diagnostic|--orientation-diagnostic|--orientation-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic|--performance-diagnostic|--performance-headless-diagnostic) ;;
+    *) echo "Usage: sh $0 [--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--chinese-profile-diagnostic|--smoke|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-diagnostic|--calculator-headless-diagnostic|--orientation-diagnostic|--orientation-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic|--performance-diagnostic|--performance-headless-diagnostic]" >&2; exit 2 ;;
 esac
 if [ "$mode" != --install-packages ]; then test "$#" -le 1 || exit 2; fi
 # Existing diagnostics retain their historical build/idle defaults. Normal use
 # and the combined regression share the verified idle/input-capable build.
 runtime=${HARMATTAN_UI_RUNTIME:-}
 if [ -z "$runtime" ]; then
-    case "$mode" in interactive|--startup-headless-diagnostic|--audio-diagnostic|--install-packages|--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic) runtime=responsive ;; *) runtime=legacy ;; esac
+    case "$mode" in interactive|--startup-headless-diagnostic|--audio-diagnostic|--install-packages|--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--chinese-profile-diagnostic) runtime=responsive ;; *) runtime=legacy ;; esac
 fi
 case "$runtime" in
     responsive) default_bin="$work_root/qemu-9.1.3-interaction/build-arm64-interaction"; default_idle=wfi ;;
@@ -121,9 +121,15 @@ N00_COCOA_TRACKPAD=$trackpad
 export N00_COCOA_TRACKPAD
 keyboard=${HARMATTAN_UI_KEYBOARD:-}
 if [ -z "$keyboard" ]; then
-    case "$mode" in interactive|--startup-headless-diagnostic|--usability-diagnostic|--usability-headless-diagnostic) keyboard=on ;; *) keyboard=off ;; esac
+    case "$mode" in interactive|--startup-headless-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic) keyboard=on ;; *) keyboard=off ;; esac
 fi
 case "$keyboard" in on|off) ;; *) echo 'HARMATTAN_UI_KEYBOARD must be on or off' >&2; exit 2 ;; esac
+chinese=${HARMATTAN_UI_CHINESE:-off}
+if [ "$mode" = --chinese-headless-diagnostic ]; then chinese=on; fi
+case "$chinese" in on|off) ;; *) echo 'HARMATTAN_UI_CHINESE must be on or off' >&2; exit 2 ;; esac
+if [ "$chinese" = on ] && [ "$keyboard" != on ]; then
+    echo 'Chinese mode requires the original Maliit keyboard.' >&2; exit 2
+fi
 animations=${HARMATTAN_UI_ANIMATIONS:-on}
 case "$animations" in on|off) ;; *) echo 'HARMATTAN_UI_ANIMATIONS must be on or off' >&2; exit 2 ;; esac
 splash=${HARMATTAN_UI_SPLASH:-off}
@@ -141,7 +147,7 @@ clock=${HARMATTAN_UI_CLOCK:-}
 if [ -z "$clock" ]; then
     case "$mode" in
         --startup-headless-diagnostic) clock=host ;;
-        interactive|--usability-diagnostic|--usability-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic) clock=host ;;
+        interactive|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic) clock=host ;;
         *) clock=off ;;
     esac
 fi
@@ -208,7 +214,7 @@ case "$mode" in
     --audio-diagnostic|--install-packages) display=none ;;
     # The touch-only guest has no pointer to replace Cocoa's hidden host cursor.
     interactive) display="$display,show-cursor=on" ;;
-    --network-diagnostic|--storage-diagnostic|--usability-headless-diagnostic|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-headless-diagnostic|--orientation-headless-diagnostic|--gpu-headless-diagnostic|--animation-headless-diagnostic|--splash-headless-diagnostic|--handoff-headless-diagnostic|--startup-input-headless-diagnostic|--performance-headless-diagnostic) display=none ;;
+    --network-diagnostic|--storage-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--chinese-profile-diagnostic|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-headless-diagnostic|--orientation-headless-diagnostic|--gpu-headless-diagnostic|--animation-headless-diagnostic|--splash-headless-diagnostic|--handoff-headless-diagnostic|--startup-input-headless-diagnostic|--performance-headless-diagnostic) display=none ;;
 esac
 if [ "$mode" = --landscape-smoke ]; then rotation=0; fi
 if [ "$display" = none ]; then N00_COCOA_N9_SKIN=off; fi
@@ -308,6 +314,7 @@ if [ "$N00_COCOA_N9_SKIN" = black ]; then qemu_name='Nokia N9 - Black - Harmatta
 if [ "$N00_COCOA_N9_SKIN" = frame ]; then qemu_name='N9 frame - Harmattan PR1.3'; fi
 case "$mode" in
     --usability-diagnostic|--usability-headless-diagnostic) qemu_name="$qemu_name - usability diagnostic" ;;
+    --chinese-headless-diagnostic) qemu_name="$qemu_name - Chinese Pinyin diagnostic" ;;
     --animation-diagnostic|--animation-headless-diagnostic) qemu_name="$qemu_name - animation diagnostic" ;;
     --splash-diagnostic|--splash-headless-diagnostic) qemu_name="$qemu_name - splash diagnostic" ;;
     --handoff-diagnostic|--handoff-headless-diagnostic) qemu_name="$qemu_name - display handoff diagnostic" ;;
@@ -378,6 +385,9 @@ case "$mode" in
         exec "$python_bin" -B "$repo_root/scripts/harmattan-qemu/smoke-arm64-storage.py" \
             --output "$run_root/storage" --base "$run_root/pr13-backing.raw" \
             --image-tool "$bin_root/qemu-img" -- "$@" ;;
+    --chinese-profile-diagnostic)
+        exec "$python_bin" -B "$repo_root/scripts/harmattan-qemu/smoke-arm64-chinese-profile.py" \
+            --output "$run_root/chinese-profile" -- "$@" ;;
     --network-diagnostic)
         exec "$python_bin" -B "$repo_root/scripts/harmattan-qemu/smoke-arm64-network.py" \
             --output "$run_root/network" -- "$@" ;;
@@ -394,6 +404,7 @@ case "$mode" in
     --orientation-diagnostic|--orientation-headless-diagnostic) set -- --exercise-orientation --exercise-calculator --timeout 300 -- "$@" ;;
     --gpu-diagnostic|--gpu-headless-diagnostic) set -- --system-ui on --device-orientation display --exercise-calculator --timeout 240 -- "$@" ;;
     --usability-diagnostic|--usability-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --splash off --display-handoff on --exercise-keyboard --exercise-transitions --timeout 480 -- "$@" ;;
+    --chinese-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --splash off --display-handoff on --exercise-pinyin --timeout 600 -- "$@" ;;
     --animation-diagnostic|--animation-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --exercise-transitions --timeout 300 -- "$@" ;;
     --splash-diagnostic|--splash-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --splash on --exercise-transitions --timeout 300 -- "$@" ;;
     --handoff-diagnostic|--handoff-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --splash off --display-handoff on --exercise-transitions --timeout 300 -- "$@" ;;
@@ -435,5 +446,6 @@ if [ "$call_lockscreen" = on ]; then set -- --call-lockscreen "$@"; fi
 if [ "$call_test" = on ]; then set -- --call-simulation-test --timeout 360 "$@"; fi
 if [ "$lockscreen_test" = on ]; then set -- --lockscreen-test --timeout 360 "$@"; fi
 if [ "$media_library" = on ]; then set -- --media-library "$@"; fi
+if [ "$chinese" = on ]; then set -- --chinese "$@"; fi
 exec "${HARMATTAN_PYTHON:-python3}" -B "$repo_root/scripts/harmattan-qemu/diagnose-arm64-shell.py" \
     --lockscreen "$lockscreen" --call-simulation "$call_simulation" --power "$power_mode" --startup-waits "$startup_waits" --audio "$audio" --ca-certificates "$ca_certificates" --browser-mode "$browser_mode" --network "$network" --output "$run_root/ui" --rotation "$rotation" --clock "$clock" --input-method "$keyboard" "$@"

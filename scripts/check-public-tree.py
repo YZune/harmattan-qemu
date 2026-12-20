@@ -18,6 +18,8 @@ SCREENSHOTS = {
     'docs/screenshots/home.png': 'dcc8eb1d087635acb377d40414cce762904840b26dca43dc777fbfbeb7204309',
     'docs/screenshots/calculator.png': 'ee39b240b6e1c71674d52f0bdf3376245c24ae5db24d991bdd0f628a7b3235d1',
     'docs/screenshots/notes-keyboard.png': '78b93cd37721d7b89bb322bbbc9efd419ed17729f75f5c3d40a72f2dfc7e7d17',
+    'docs/screenshots/chinese-home.png': '1a7aa9c6cbc14312005d08f5e3093d1deb1ec3e134c77147905457d609080723',
+    'docs/screenshots/chinese-pinyin.png': 'eed36c10796f6fbfaecec4d3bb2ad4f8cbdc40836430da2bac0b5798e6c625f2',
 }
 
 

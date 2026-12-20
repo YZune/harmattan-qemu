@@ -51,6 +51,14 @@ case ${N00_UI_KEYBOARD:-0} in
         ;;
     *) echo 'Invalid input method mode' >&2; exit 2 ;;
 esac
+case ${N00_UI_CHINESE:-0} in
+    0) ;;
+    1)
+        user_env="$user_env LANG=zh_CN LC_ALL=zh_CN"
+        . /tmp/n00-ui-helpers/chinese-guest.sh
+        ;;
+    *) echo 'Invalid Chinese mode' >&2; exit 2 ;;
+esac
 ulimit -l unlimited
 
 mount_original_media() {
@@ -218,6 +226,46 @@ wait_log_pattern() {
     ' "$1" "$2" "$3"
 }
 
+# GConf session evidence and the previous-preference seed for the bounded
+# Chinese persistent-profile regression. These helpers are not used by normal
+# startup unless the host opts in with N00_UI_GCONF_REPORT / N00_UI_GCONF_SEED.
+gconf_session_tool() {
+    env HOME=/home/user \
+        DBUS_SYSTEM_BUS_ADDRESS=unix:path=/var/run/dbus/system_bus_socket \
+        DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/n00-shell-session-bus \
+        /usr/bin/gconftool-2 "$@"
+}
+
+seed_gconf_previous() {
+    test -S /var/run/dbus/system_bus_socket
+    test -z "$(pidof gconfd-2 2>/dev/null || true)"
+    gconf_session_tool -t string -s /meegotouch/i18n/language en
+    gconf_session_tool -t list --list-type=string -s /meegotouch/inputmethods/onscreen/enabled \
+        '[libmeego-keyboard.so,en_gb.xml,libmeego-keyboard.so,ru.xml]'
+}
+
+report_gconf_session() {
+    printf '\nN00_GCONF_SESSION_BEGIN\n'
+    if [ -f /root/.gconf.path ]; then
+        printf 'N00_GCONF_PRIVATE_PATH 1\n'
+    else
+        printf 'N00_GCONF_PRIVATE_PATH 0\n'
+    fi
+    for gconf_key in /meegotouch/i18n/language /meegotouch/i18n/lc_time \
+            /meegotouch/i18n/region /meegotouch/i18n/lc_numeric \
+            /meegotouch/i18n/lc_monetary /meegotouch/i18n/lc_collate \
+            /meegotouch/i18n/lc_timeformat24h \
+            /meegotouch/inputmethods/onscreen/enabled; do
+        gconf_value=$(gconf_session_tool -g "$gconf_key" 2>/dev/null || true)
+        printf 'N00_GCONF_VALUE %s=%s\n' "$gconf_key" "$gconf_value"
+    done
+    find /etc/osso-af-init/gconf-dir -type f 2>/dev/null | sort | while IFS= read -r gconf_file; do
+        printf 'N00_GCONF_STORE_FILE '
+        md5sum "$gconf_file"
+    done
+    printf 'N00_GCONF_SESSION_END\n'
+}
+
 wait_startup_input() {
     # Nonblocking open fails if the guard died, instead of hanging a FIFO writer.
     # Observe the private log in the same Perl process so a single-vCPU timeslice
@@ -321,6 +369,14 @@ start_heartbeat() {
 case ${1:-} in
     bootstrap)
         dmesg -n 1
+        # A Chinese session keeps its GConf overrides in a private /tmp
+        # source and marks /root/.gconf.path. Remove a stale marker from an
+        # interrupted run before GConf clients start; never touch any other
+        # administrator-provided path.
+        if [ -f /root/.gconf.path ] &&
+           [ "$(sed -n '1p' /root/.gconf.path 2>/dev/null || true)" = '# N00_CHINESE_SESSION_GCONF' ]; then
+            rm -f /root/.gconf.path
+        fi
         if [ -f /tmp/n00-ui-helpers/browser-setup-guest.sh ]; then
             . /tmp/n00-ui-helpers/browser-setup-guest.sh
             prepare_browser
@@ -384,6 +440,8 @@ case ${1:-} in
         Xorg :9 -config /etc/X11/xorg.conf -noreset -br >/tmp/n00-shell-Xorg.log 2>&1 &
         wait_sockets 12 /var/run/dbus/system_bus_socket /tmp/n00-shell-session-bus /tmp/.X11-unix/X9 || true
         ls -l /var/run/dbus/system_bus_socket /tmp/n00-shell-session-bus /tmp/.X11-unix/X9
+        if [ "${N00_UI_GCONF_SEED:-0}" = 1 ]; then seed_gconf_previous; fi
+        if [ "${N00_UI_CHINESE:-0}" = 1 ]; then start_chinese_session; fi
         if [ -n "${N00_UI_AUDIO_SERVER:-}" ] || [ "${N00_UI_MEDIA_LIBRARY:-0}" = 1 ]; then mount_original_media; fi
         if [ -n "${N00_UI_AUDIO_SERVER:-}" ]; then start_audio_policy; fi
         if [ "${N00_UI_STARTUP_GUARD:-0}" = 1 ]; then
@@ -507,6 +565,18 @@ case ${1:-} in
     keyboard-cpu)
         perl -e 'for $f ("/proc/stat", "/proc/uptime", glob("/proc/[0-9]*/stat")) { if (open(my $h, "<", $f)) { print "$f ", scalar(<$h>); close $h; } }'
         ;;
+    chinese-state)
+        test "${N00_UI_CHINESE:-0}" = 1
+        report_chinese_state
+        ;;
+    chinese-wait-notes)
+        test "${N00_UI_CHINESE:-0}" = 1
+        wait_chinese_notes
+        ;;
+    chinese-cleanup)
+        test "${N00_UI_CHINESE:-0}" = 1
+        chinese_gconf_cleanup
+        ;;
     home|home-start)
         # Same no-weather/raster choices as the established hybrid UI path.
         weather=/usr/share/meegotouch/applicationextensions/events-weather.desktop
@@ -569,6 +639,7 @@ case ${1:-} in
             tail -200 "$file" 2>/dev/null || true
         done
         report_processes
+        if [ "${N00_UI_GCONF_REPORT:-0}" = 1 ]; then report_gconf_session; fi
         check_startup_input final
         ;;
     startup-inspect)

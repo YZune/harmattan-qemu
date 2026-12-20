@@ -139,6 +139,14 @@ By default the launcher builds helpers as needed, creates a private APFS clone p
 
 Normal interaction enables WFI, input-driven activity, the original keyboard and animations, and display handoff. Splash stays disabled.
 
+For the opt-in [Simplified Chinese session](chinese.md), set `HARMATTAN_UI_CHINESE=on` (the original Maliit keyboard is required), or run the bounded Pinyin diagnostic. The default remains the original UK English session.
+
+```sh
+HARMATTAN_UI_CHINESE=on sh scripts/harmattan-qemu/run-arm64-ui.sh
+sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic
+sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic
+```
+
 Fresh Cocoa interaction builds support [two-finger horizontal and vertical scrolling](trackpad.md), with gesture recognition and inertia retained in the guest.
 
 For a Finder shortcut, generate an ignored `artifacts/local/Run N9.command` with your verified build and tools. This example explicitly enables networking, CoreAudio output (install PulseAudio first), and the selected Python's CA trust store for HTTPS:
@@ -174,6 +182,7 @@ Useful overrides:
 | `HARMATTAN_UI_LOCKSCREEN` | `on` (interactive default) / `off`; [original standby clock, lock screen and shell side key](lockscreen.md) |
 | `HARMATTAN_UI_CALL_LOCKSCREEN` | `off` (default) / `on`; requires call simulation and lockscreen, see [locked incoming calls](call-simulation.md#locked-incoming-calls) |
 | `HARMATTAN_UI_KEYBOARD` | `on` / `off` |
+| `HARMATTAN_UI_CHINESE` | `off` (default) / `on`; [Simplified Chinese locale, MHei font and Sogou Pinyin](chinese.md), requires the original keyboard |
 | `HARMATTAN_UI_TRACKPAD` | `on` (default) / `off`; [Cocoa two-finger touch scrolling](trackpad.md) |
 | `HARMATTAN_UI_BOOT_ANIMATION` | `on` (interactive default) / `off` (show startup directly); requires a fresh Cocoa interaction build |
 | `HARMATTAN_UI_HANDOFF` | `on` / `off` |

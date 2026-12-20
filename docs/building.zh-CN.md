@@ -139,6 +139,14 @@ sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-diagnostic
 
 正常交互开启 WFI、输入驱动活动声明、原版键盘与动画及显示交接；splash 保持关闭。
 
+可选[简体中文会话](chinese.zh-CN.md)需显式设置 `HARMATTAN_UI_CHINESE=on`（必须保留原版 Maliit 键盘），也可运行有界的拼音诊断；默认仍为原版英国英语会话。
+
+```sh
+HARMATTAN_UI_CHINESE=on sh scripts/harmattan-qemu/run-arm64-ui.sh
+sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic
+sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic
+```
+
 全新 Cocoa 交互构建支持[双指横向和纵向滚动](trackpad.zh-CN.md)，手势识别与惯性仍由 guest 处理。
 
 如需 Finder 快捷入口，可为已验证的构建和工具生成被 Git 忽略的 `artifacts/local/Run N9.command`。以下示例显式启用联网、CoreAudio 输出（先安装 PulseAudio），以及所选 Python 的 HTTPS CA 信任库：
@@ -174,6 +182,7 @@ python3 scripts/create-local-launcher.py \
 | `HARMATTAN_UI_LOCKSCREEN` | `on`（交互默认）／`off`；[原版待机时钟、锁屏与外壳侧键](lockscreen.zh-CN.md) |
 | `HARMATTAN_UI_CALL_LOCKSCREEN` | `off`（默认）／`on`；要求同时启用来电模拟与锁屏，见[锁屏来电](call-simulation.zh-CN.md#锁屏来电) |
 | `HARMATTAN_UI_KEYBOARD` | `on` / `off` |
+| `HARMATTAN_UI_CHINESE` | `off`（默认）/ `on`；[简体中文、MHei 字体与搜狗拼音](chinese.zh-CN.md)，要求原版键盘 |
 | `HARMATTAN_UI_TRACKPAD` | `on`（默认）/ `off`；[Cocoa 双指触摸滚动](trackpad.zh-CN.md) |
 | `HARMATTAN_UI_BOOT_ANIMATION` | `on`（交互默认）/ `off`（直接显示启动过程）；需要重新构建 Cocoa interaction |
 | `HARMATTAN_UI_HANDOFF` | `on` / `off` |
