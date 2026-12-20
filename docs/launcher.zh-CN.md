@@ -141,60 +141,53 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
 | Calculator `2 + 3 = 5` 与返回 | 通过——`FIVE_RGB` 锁定画面一致，边缘滑动返回原版 Home 画面。 |
 | Calculator 同实例恢复 | 通过——返回 Home 后点击 Calculator 图标会启动第二个原版 invoker，快照的 `--single-instance` 路径由锁定的 single-instance 插件抬升已有窗口（`01000002`，PID 仍为 480）。新 invoker 随即退出；其适配器授权只有在带锁定可执行文件摘要时才被接受。最后的边缘滑动返回 Home。 |
 | 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场，以及同样的 Notes 重按恢复检查）保持通过（`run.1UwSGh`：`PASS: original keyboard, Notes, Calculator transitions and GPU`，运动门禁 `black_free=True`）。 |
-| 经原版链的 Notes | 部分通过——boosted Notes（`run.MZkelD` 中 PID 492，`run.Ou8nhs` 中 PID 493）打开原版 “Add your first note” 画面与编辑器；点击编辑区后 Maliit 键盘窗口（`00a00002`）映射（`map=2`），探针输入 `Qemu` 并测得真实文本响应与 Backspace，保存的笔记从真实 Notes 数据库回读（`51656D75`），大写/小写/符号/重开键盘像素哈希与锁定布局一致，弹窗带干净，每个阶段的原版启动器/Notes 身份检查都通过。 |
-| Notes 同实例恢复 | 通过——键盘探针返回 Home 后再次点击 Notes 图标，经原版 invoker → applauncherd → `--single-instance` 链：同一个 boosted Notes 进程（`run.MZkelD` 中 PID 492）和同一个 X11 窗口（`00e00002`，`map=2`，864×480）回到前台，没有出现第二个 Notes 进程或窗口，保存的文本 `51656D75` 仍在真实 Notes 数据库中，且恢复观察的启动器状态通过 `validate_app_block`（新增第二个适配器 invoker 事件：PID 4226，锁定可执行文件摘要）。随后探针滑回 Home 以执行 Calculator 转场。默认 direct 路径同样校验了这次重按（`run.1UwSGh` 中 PID 605、窗口 `01000002`）。 |
-| Notes 键盘显示/隐藏转场 | 失败——严格的 show/hide 运动门禁在 `run.MZkelD` 的四个转场中都发现全黑帧：show 18 个采样 / 0.27 s，hide-save 5 / 0.05 s，show-again 28 / 0.37 s，hide-cancel 5 / 0.06 s（direct 基线 `run.8pLBxg`、`run.WFfsA7`：0 个）。黑色帧是 Notes 页面转场动画刚结束时、光标与键盘出现之前出现的整屏清空，随后前一帧又回来。原因尚未查明。 |
-| 中文启动器运行 | 通过——`run.O71Qat`：原版启动器、System UI 字体、中文 locale/catalog 与 Sogou 拼音均在原版模式下完成校验；Maliit 键盘在全部 7 个拼音阶段映射，布局切换、候选与上屏正常，保存的笔记从真实 Notes 数据库回读为“你好”，每个阶段的启动器身份块通过，最终返回原版 Home 画面。 |
+| 经原版链的 Notes | 通过——boosted Notes（`run.SI7RUx` 中 PID 492）打开原版 “Add your first note” 画面与编辑器；点击编辑区后 Maliit 键盘窗口（`00a00002`）映射（`map=2`），探针输入 `Qemu` 并测得真实文本响应与 Backspace，保存的笔记从真实 Notes 数据库回读（`51656D75`），大写/小写/符号/重开键盘像素哈希与锁定布局一致，弹窗带干净，每个阶段的原版启动器/Notes 身份检查都通过。 |
+| Notes 同实例恢复 | 通过——键盘探针返回 Home 后再次点击 Notes 图标，经原版 invoker → applauncherd → `--single-instance` 链：同一个 boosted Notes 进程（`run.SI7RUx` 中 PID 492）和同一个 X11 窗口（`01000002`，`map=2`，864×480）回到前台，没有出现第二个 Notes 进程或窗口，保存的文本 `51656D75` 仍在真实 Notes 数据库中，且恢复观察的启动器状态通过 `validate_app_block`（新增第二个适配器 invoker 事件：PID 4229，锁定可执行文件摘要）。随后探针滑回 Home 并关闭 Notes 以执行 Calculator 转场。默认 direct 路径同样校验了这次重按（`run.1UwSGh` 中 PID 605、窗口 `01000002`）。 |
+| Notes 键盘显示/隐藏转场 | 通过——启用显示交接（见下文）后，严格的 show/hide 运动门禁在 `run.SI7RUx` 的四个转场中均为 0 个黑采样：show 0/360，hide-save 0/227，show-again 0/235，hide-cancel 0/161（最大非黑像素约 25k / 414720）。 |
+| Calculator 转场（原版模式） | 通过——原版启动器的 Calculator 转场探针在 `run.SI7RUx` 的四个阶段都有中间帧且 0 个黑采样：`open` 0/339，`return` 0/123，`restore` 0/88，`final` 0/122。整次运行以 `PASS: original keyboard, Notes, Calculator transitions and GPU` 结束。 |
+| 中文启动器运行 | 通过——`run.wKzsWS`（已启用显示交接）：原版启动器、System UI 字体、中文 locale/catalog 与 Sogou 拼音均在原版模式下完成校验；Maliit 键盘在全部 7 个拼音阶段映射，布局切换、候选与上屏正常，保存的笔记从真实 Notes 数据库回读为“你好”，每个阶段的启动器身份块通过，最终返回原版 Home 画面。 |
 
-本稿中仍受阻的项：
+## 已解决：键盘显示/隐藏闪烁与 Calculator 冷启动黑屏间隙
 
-1. **键盘显示/隐藏的全黑闪烁。** 键盘能够出现，所有输入/保存/像素/身份检查都通过
-   （中文拼音探针也端到端通过），但 direct 路径以 0 个黑采样通过的英文探针转场门禁，
-   在这里每次键盘转场都报全黑帧。门禁仍保持严格。
+本阶段早先的草稿在严格的键盘 show/hide 运动门禁上失败：每次转场都有全黑帧
+（show 18–20 个采样，hide-save 5–7 个，show-again 26–29 个，hide-cancel 4–5 个；
+direct 基线为 0），并且 Calculator 冷启动在 Home 滑出后有约 0.55 s 的黑屏间隙。
+两者均已解决；记录的运行 `run.SI7RUx` 通过所有门禁：
 
-目前证据对 show 路径根因的说明：
-
-- 在 Exec 行带 `-graphicssystem raster` 时（本次修改之前的状态），在真实诊断中加入
-  临时探针动态库后，记录到点击编辑区之后的完整客户端路径：
-  `MInputContext::setFocusWidget(view)` → `activateContext` +
-  `updateWidgetInformation` → `QApplication::inputContext`/`focusWidget` →
-  `MInputContext::setFocusWidget(view)` →
-  `MInputMethodState::requestSoftwareInputPanel` →
-  `Maliit::requestInputMethodPanel` → `MInputContext::filterEvent`（类型 199）→
-  `GlibDBusIMServerProxy::showInputMethod`；但 show 入口之后没有
-  `dbus_connection_send`，D-Bus-glib 的地址回复在点击后约 25–50 s 才到达。原因是重建
-  的 QApplication：它新的 event dispatcher 并不拥有预热时创建的 QtDBus 会话总线
-  `QSocketNotifier`，所以回复一直未能及时分发。
-- 去掉 `-graphicssystem` 参数后，缓存 MApplication 被保留（`MComponentCache` 复用
-  路径）。M booster 预热时创建的 `MInputContext`（已连接到公告的 Maliit 私有总线）
-  在编辑器获得焦点时仍存活；第一次点击的 `showInputMethod()` 成功发送并弹出键盘。
-  加上 `MTheme` shim 后，原来的本地 Blanco 主题恢复（标题栏、Save、`+` 图标），不再
-  出现远程主题 pixmap 失效造成的红色占位填充。
-- 每次键盘转场把整屏清成黑色 0.05–0.39 s 的原因仍未知。两种模式下 IME 服务完全
-  相同；每次观察时 Notes、键盘与 pid-0 覆盖窗口的 X11 几何/映射状态都与 direct 基线
-  一致。
-- 临时合成器跟踪探针（预加载在 matrices 辅助库旁的 LD_PRELOAD；实验后已还原）拦截了
-  原版合成器的非虚函数入口（`MCompositeManagerPrivate`/`MCompositeWindow`/
-  `MTexturePixmapItem` 等）以及 `glClear` 帧起始。在 direct 基线与原版运行中，每个
-  键盘阶段的合成器状态序列完全相同（`SETVISIBLE` 切换、unredirect/redirect、
-  `ENABLE_COMPOSITING`、覆盖层显示/隐藏、动画结束、direct-FB 渲染）：点击编辑区后
-  两种运行都短暂让合成器把屏幕交给全屏窗口的 direct FB 渲染，页面转场期间没有任何
-  合成器场景帧。因此全黑帧不是合成器清屏、覆盖层切换、display-off 或动画辅助库造成
-  的。原版运行中编辑器先无光标约 0.1 s，随后整屏黑约 0.3 s，同一帧恢复后键盘出现；
-  direct 基线则立即出现光标，键盘出现得更晚。剩余差异在该 direct 渲染区间里的应用
-  /输入法时序。
+- **键盘显示/隐藏。** 在软件 Xorg 上，全屏自合成的 Maliit 输入法窗口出现时，合成器的
+  map 处理会先把应用窗口改为重定向再映射 IM 窗口，而不调用
+  `showOverlayWindow(true)`；IM 窗口 unmap 后，应用窗口仍保持重定向，直到
+  `possiblyUnredirectTopmostWindow()` 运行。两个间隙里 X 服务器都会暴露并绘制黑色
+  根窗口。这正是既有显示交接适配（`compositor-handoff-guest.c` 与
+  `compositor-input-handoff-guest.c`）要解决的问题，默认可用性诊断也已用
+  `--display-handoff on` 启用它；新的启动器诊断之前没有传这个选项。
+  `--launcher-headless-diagnostic` 和 `--launcher-chinese-headless-diagnostic` 现在也
+  启用显示交接：严格的运动门禁在四个转场中均为 0 个黑采样（`run.SI7RUx`：
+  show 0/360，hide-save 0/227，show-again 0/235，hide-cancel 0/161），
+  覆盖层交接完成 11 对，Maliit 窗口的输入交接完成 2 次（`N00_COMPOSITOR_INPUT_HANDOFF_*`）。
+  临时合成器跟踪探针（预加载在 matrices 辅助库旁；已还原）此前已表明原版与 direct
+  运行的合成器状态序列相同，排除合成器清屏、覆盖层切换、display-off 或动画辅助库。
+- **Calculator 冷启动。** 原版 `calc.desktop`（以及两个 `.service` 条目）带有
+  `--splash <path>` 参数。使用原版 invoker 时，原版 applauncherd 会把原版 MeeGoTouch
+  splash 发布给合成器；在没有后续阶段 splash 适配的情况下，画面在 boosted Calculator
+  首次绘制前会黑屏约 0.55 s。splash 不在本阶段范围，因此快照内的 Exec 行现在会去掉
+  splash 参数，其余原版启动契约不变。之后 Calculator 转场探针在四个阶段都有中间帧且
+  0 个黑采样（`open` 0/339，`return` 0/123，`restore` 0/88，`final` 0/122）。
+- 键盘阶段结束后，探针会从 Home 再次点击 Notes 图标（单实例恢复），然后关闭 Notes
+  并只清除键盘阶段记录的适配器审计行，使 Calculator 转场从初始启动器状态开始
+  （applauncherd 与四个预热 booster 保持运行）。
 
 关于更早观察的更正：一个没有启动虚拟方向提供器的简化探针脚本（屏幕保持旋转，键盘
 探针坐标的点击根本没点中）曾让人以为 show 路径从未到达。那些观察予以撤回。（另外，
 曾尝试拦截 `QApplication::notify`，但会让 M booster 预热停滞，已移除。）
 
-由于转场闪烁，本阶段仍**未被接受**，PR 保持草稿状态。这里没有任何设备侧结论：它仍是
-QEMU 实验。
+这里没有任何设备侧结论：它仍是 QEMU 实验。
 
 ## 尚未覆盖
 
 - 共享主题（PR 2.2）：本模式仍使用 `-local-theme` 与 `QT_GRAPHICSSYSTEM=raster`；
-  splash 与动画交接（PR 2.3）保持关闭。
+  原版 splash 保持关闭（快照内的 Exec 行去掉原版 `--splash` 参数），PR 2.3 的
+  splash/动画交接不在本阶段范围；已有的 QEMU 显示交接在启动器诊断中启用。
 - E-booster 应用、`--type=e`，以及 Calculator 与 Notes 之外的任何应用。
 - 性能配对：本阶段尚无 READY / 冷启动 / 热恢复配对计时；启动期间的 Qt 预热开销未在
   此测量。

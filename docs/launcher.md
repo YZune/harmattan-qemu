@@ -173,60 +173,54 @@ Verified in the recorded runs (see the [validation record](launcher-validation.j
 | Calculator `2 + 3 = 5` and return | PASS — the `FIVE_RGB` pin matches and the edge swipe returns to the original Home frame. |
 | Calculator same-instance resume | PASS — after returning to Home, the Calculator icon tap starts a second original invoker which the snapshot `--single-instance` path lets the pinned single-instance plugin raise the existing window (`01000002`, same PID 480). The new invoker exits; its adapter grant is accepted only with the pinned executable digest. The final edge swipe returns to Home. |
 | Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions, and the same Notes re-tap resume check) still passes unchanged (`run.1UwSGh`: `PASS: original keyboard, Notes, Calculator transitions and GPU`, motion `black_free=True`). |
-| Notes through the original chain | PARTIAL — boosted Notes (PID 492 in `run.MZkelD`, 493 in `run.Ou8nhs`) opens its original "Add your first note" screen and editor; after the editor tap the Maliit keyboard window (`00a00002`) is mapped (`map=2`), the probe types `Qemu` with real text responses and Backspace, the saved note is read back from the real Notes database (`51656D75`), the uppercase/lowercase/symbol/reopen keyboard pixel hashes match the pinned layouts, the popup band is clean, and the original launcher/Notes identity checks pass for every stage. |
-| Notes same-instance resume | PASS — after the keyboard probe returned to Home, re-tapping the Notes icon went through the original invoker → applauncherd → `--single-instance` chain: the same boosted Notes process (PID 492 in `run.MZkelD`) and the same X11 window (`00e00002`, `map=2`, 864×480) came back to the foreground, no second Notes process or window appeared, the saved text `51656D75` was still in the real Notes database, and the resume launcher state passed `validate_app_block` with a second adapter invoker event (invoker PID 4226, pinned exe digest). The probe then swiped back to Home for the Calculator run. The default direct path validates the same re-tap (PID 605, window `01000002` in `run.1UwSGh`). |
-| Notes keyboard show/hide transitions | FAIL — the strict show/hide motion gate finds full-black frames in all four transitions of `run.MZkelD`: show 18 samples / 0.27 s, hide-save 5 / 0.05 s, show-again 28 / 0.37 s, hide-cancel 5 / 0.06 s (direct baselines `run.8pLBxg`, `run.WFfsA7`: 0 samples). The black frame is a whole-screen clear that appears right after the Notes page-transition animation ends, before the cursor and keyboard appear; after it the previous frame returns. Cause not yet identified. |
-| Chinese launcher run | PASS — `run.O71Qat`: original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin in original mode; the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidates and commit work, the saved note reads back as 你好 from the real Notes database, the launcher identity blocks pass for every stage, and the original Home frame returns. |
+| Notes through the original chain | PASS — boosted Notes (PID 492 in `run.SI7RUx`) opens its original "Add your first note" screen and editor; after the editor tap the Maliit keyboard window (`00a00002`) is mapped (`map=2`), the probe types `Qemu` with real text responses and Backspace, the saved note is read back from the real Notes database (`51656D75`), the uppercase/lowercase/symbol/reopen keyboard pixel hashes match the pinned layouts, the popup band is clean, and the original launcher/Notes identity checks pass for every stage. |
+| Notes same-instance resume | PASS — after the keyboard probe returned to Home, re-tapping the Notes icon went through the original invoker → applauncherd → `--single-instance` chain: the same boosted Notes process (PID 492 in `run.SI7RUx`) and the same X11 window (`01000002`, `map=2`, 864×480) came back to the foreground, no second Notes process or window appeared, the saved text `51656D75` was still in the real Notes database, and the resume launcher state passed `validate_app_block` with a second adapter invoker event (invoker PID 4229, pinned exe digest). The probe then swiped back to Home and closed Notes for the Calculator transition phase. The default direct path validates the same re-tap (PID 605, window `01000002` in `run.1UwSGh`). |
+| Notes keyboard show/hide transitions | PASS — with display handoff enabled (see below) the strict show/hide motion gate reports zero black samples in all four transitions of `run.SI7RUx`: show 0/360 samples, hide-save 0/227, show-again 0/235, hide-cancel 0/161 (maximum non-black pixels stay around 25k of 414720). |
+| Calculator transitions (original mode) | PASS — the original launcher's Calculator transition probe reports intermediate frames and zero black samples in all four stages of `run.SI7RUx`: `open` 0/339, `return` 0/123, `restore` 0/88, `final` 0/122. The run ends with `PASS: original keyboard, Notes, Calculator transitions and GPU`. |
+| Chinese launcher run | PASS — `run.wKzsWS` (display handoff enabled): original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin in original mode; the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidates and commit work, the saved note reads back as 你好 from the real Notes database, the launcher identity blocks pass for every stage, and the original Home frame returns. |
 
-Still blocked in this draft:
+## Resolved: keyboard show/hide flash and Calculator cold-open gap
 
-1. **Keyboard show/hide black flash.** The keyboard appears and every typing /
-   save / pixel / identity check passes (and the Chinese Pinyin probe passes
-   end to end), but the English probe's motion gate, which the default path
-   passes with zero black samples, reports a full-black flash in every
-   keyboard transition. The gate is kept strict.
+Earlier drafts of this stage failed the strict keyboard show/hide motion gate
+on full-black frames in every transition (show 18–20 samples, hide-save 5–7,
+show-again 26–29, hide-cancel 4–5; the direct baseline has zero) and the
+Calculator cold open left a ~0.55 s black gap after the Home slide-out. Both
+are resolved; the recorded run `run.SI7RUx` passes every gate:
 
-What the current evidence shows about the show-path root cause:
-
-- With `-graphicssystem raster` in the Exec line (the state before this
-  change), temporary probe libraries loaded into the real diagnostic showed
-  the complete client-side show path after the editor tap —
-  `MInputContext::setFocusWidget(view)` → `activateContext` +
-  `updateWidgetInformation` → `QApplication::inputContext`/`focusWidget` →
-  `MInputContext::setFocusWidget(view)` → `MInputMethodState::requestSoftwareInputPanel`
-  → `Maliit::requestInputMethodPanel` → `MInputContext::filterEvent` (type 199)
-  → `GlibDBusIMServerProxy::showInputMethod` — but no `dbus_connection_send`
-  followed the show entry, and the D-Bus-glib address reply arrived roughly
-  25–50 s after the tap. The recreated QApplication was the cause: its new
-  event dispatcher did not own the QtDBus session-bus `QSocketNotifier`
-  instances created during prewarm, so replies never dispatched in time.
-- Dropping the `-graphicssystem` argument keeps the cached MApplication (the
-  `MComponentCache` reuse path). The prewarmed `MInputContext`, created during
-  M booster prewarm and connected to the advertised Maliit private bus, is
-  then still alive when the editor gains focus; the first tap's
-  `showInputMethod()` sends and the keyboard maps. With the `MTheme` shim the
-  original local Blanco theme returns (title bar, Save, `+` icon) instead of
-  the red placeholder fill caused by the broken remote theme pixmap path.
-- Why each keyboard transition then clears the whole screen to black for
-  0.05–0.39 s is not known yet. The IME server is identical in both modes and
-  the X11 window geometry/map state of Notes, keyboard and the pid-0 overlay
-  window matches the direct baseline at every observation.
-- A temporary compositor trace probe (LD_PRELOAD next to the matrices helper;
-  reverted after the experiment) interposed the non-virtual
-  `MCompositeManagerPrivate`/`MCompositeWindow`/`MTexturePixmapItem` entry
-  points and `glClear` frame starts of the original compositor. It found the
-  same compositor state sequence in the direct baseline and the original run
-  for every keyboard stage (`SETVISIBLE` toggles, unredirect/redirect,
-  `ENABLE_COMPOSITING`, overlay show/hide, end-of-animation, direct-FB
-  rendering): briefly after the editor tap both runs let the compositor hand
-  the screen to the full-screen window via direct FB rendering, and the page
-  transition then runs without any compositor scene frame. The black frame is
-  therefore not a compositor clear, overlay switch, display-off or animation
-  helper artefact. In the original run the editor appears without a cursor for
-  ~0.1 s, the whole screen goes black for ~0.3 s, the same frame returns and
-  the keyboard follows; the direct baseline shows the cursor immediately and
-  reaches the keyboard later. The remaining difference is in the application
-  / input-method timing inside that direct-rendered interval.
+- **Keyboard show/hide.** With the full-screen self-composited Maliit input
+  method window on the software Xorg, the compositor's map handler redirects
+  the application before mapping the IM window without calling
+  `showOverlayWindow(true)`, and on IM unmap the application is still
+  redirected until `possiblyUnredirectTopmostWindow()` runs. In both gaps the
+  server exposes and paints the black root. This is what the existing
+  display-handoff adaptation (`compositor-handoff-guest.c` and
+  `compositor-input-handoff-guest.c`) was written for, and what the default
+  usability diagnostic already enables with `--display-handoff on`; the new
+  launcher diagnostics did not pass that option. `--launcher-headless-diagnostic`
+  and `--launcher-chinese-headless-diagnostic` now enable display handoff
+  too: the strict motion gate reports zero black samples in all four
+  transitions (`run.SI7RUx`: show 0/360, hide-save 0/227, show-again 0/235,
+  hide-cancel 0/161), with 11 completed overlay handoff pairs and 2 completed
+  input handoff presentations/restores for the Maliit window
+  (`N00_COMPOSITOR_INPUT_HANDOFF_*`). A temporary compositor trace probe
+  (LD_PRELOAD next to the matrices helper; reverted) had shown the same
+  compositor state sequence in original and direct runs, ruling out a
+  compositor clear, overlay switch, display-off or animation-helper artefact.
+- **Calculator cold open.** The stock `calc.desktop` (and the two `.service`
+  entries) carry `--splash <path>` arguments. With the original invoker the
+  original applauncherd publishes the stock MeeGoTouch splash to the
+  compositor; without the splash adaptation of the later stage the screen
+  stayed black for ~0.55 s before the boosted Calculator painted. Splash is
+  out of scope here, so the snapshot-local Exec lines now drop the splash
+  arguments — leaving the rest of the original launch contract untouched.
+  The Calculator transition probe then reports intermediate frames and zero
+  black samples in all four stages (`open` 0/339, `return` 0/123, `restore`
+  0/88, `final` 0/122).
+- After the keyboard phase the probe re-taps the Notes icon from Home
+  (single-instance resume), then closes Notes and clears only the adapter
+  audit lines recorded for the keyboard phase, so the Calculator transition
+  exercise starts from an initial launcher state (applauncherd and its four
+  prewarmed boosters keep running).
 
 A caution about earlier observations: a reduced probe harness that skipped the
 virtual orientation provider (so the screen stayed rotated and taps at the
@@ -234,13 +228,15 @@ keyboard-probe coordinates hit nothing) had suggested that the show path was
 never reached. Those observations are retracted. (Interposing
 `QApplication::notify` had also stalled the M booster prewarm and was removed.)
 
-Because of the transition flash this stage is **not accepted** and the PR is a
-draft. Nothing here is a device claim: this remains a QEMU experiment.
+Nothing here is a device claim: this remains a QEMU experiment.
 
 ## Not covered yet
 
 - Shared theme (PR 2.2): the mode still runs with `-local-theme` and
-  `QT_GRAPHICSSYSTEM=raster`. Splash and animation handoff (PR 2.3) stay off.
+  `QT_GRAPHICSSYSTEM=raster`. The original splash stays off (the snapshot-local
+  Exec lines drop the stock `--splash` arguments) and the splash/animation
+  handoff of PR 2.3 stays out of scope; the existing QEMU display handoff is
+  enabled for the launcher diagnostics.
 - E-booster applications, `--type=e`, and any application other than Calculator
   and Notes.
 - Performance pairs: the stage has no READY / cold-start / warm-resume paired

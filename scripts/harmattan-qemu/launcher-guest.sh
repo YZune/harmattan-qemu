@@ -76,14 +76,19 @@ prepare_original_launcher() {
     # receives its Maliit address lookup reply).  With raster in the
     # environment the prewarmed MApplication is reused, keeping QDBus dispatch
     # and the input context connection alive.
+    # The original invoker would publish the stock MeeGoTouch splash
+    # (--splash ...) to the compositor, whose unadapted splash path blacks the
+    # screen until the boosted app paints.  Splash belongs to the later stage,
+    # so the snapshot-local Exec lines drop the splash arguments; the rest of
+    # the original launch contract is untouched.
     launcher_patch_exec_file /usr/share/applications/calc.desktop calc \
-        's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance --wait-term |; s|\(/usr/bin/calc\)$|\1 -local-theme|; /^X-Maemo-Service=/d'
+        's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance --wait-term |; s| --splash [^ ]*||; s|\(/usr/bin/calc\)$|\1 -local-theme|; /^X-Maemo-Service=/d'
     launcher_patch_exec_file /usr/share/dbus-1/services/com.nokia.calc.service calc \
-        's|\(/usr/bin/calc\)$|\1 -local-theme|'
+        's| --splash [^ ]*||; s|\(/usr/bin/calc\)$|\1 -local-theme|'
     launcher_patch_exec_file /usr/share/applications/notes.desktop notes \
         's|^Exec=/usr/bin/invoker |Exec=/usr/bin/invoker --single-instance |; s|\(/usr/bin/notes\) -showWindow|\1 -local-theme -showWindow|; /^X-Maemo-Method=/d'
     launcher_patch_exec_file /usr/share/dbus-1/services/com.nokia.notes.service notes \
-        's|\(/usr/bin/notes\)$|\1 -local-theme -showWindow|'
+        's| --splash=[^ ]*||; s| --splash-landscape=[^ ]*||; s|\(/usr/bin/notes\)$|\1 -local-theme -showWindow|'
     mkdir -p /var/run/single-instance-locks
     chown 29999:29999 /var/run/single-instance-locks
     chmod 0700 /var/run/single-instance-locks

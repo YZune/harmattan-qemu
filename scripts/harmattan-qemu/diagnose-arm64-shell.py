@@ -1129,6 +1129,24 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     raise
                 finally:
                     (out/'keyboard-result.json').write_text(json.dumps(keyboard_result,indent=2)+'\n')
+            if args.exercise_keyboard and args.exercise_transitions and args.launcher == 'original':
+                # The original-launcher validators describe one application per
+                # launcher audit period.  The Calculator transition exercise
+                # therefore starts from an initial launcher state: close the
+                # keyboard application and clear only the adapter audit lines
+                # recorded for the completed keyboard phase.  applauncherd and
+                # its four prewarmed boosters stay running.
+                serial.sendall(b"kill $(pidof notes) 2>/dev/null; i=0; "
+                               b"while pidof notes >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; "
+                               b": > /tmp/n00-launcher-compat.log; sleep 1; "
+                               b"printf '\\nN00_KEYBOARD_APP_STATE %s\\n' \"$(pidof notes 2>/dev/null || echo gone)\"; "
+                               b"printf '\\nN00_KEYBOARD_APP_CLOSED\\n'\n")
+                wait_line(b'N00_KEYBOARD_APP_CLOSED')
+                closed = re.findall(rb'^N00_KEYBOARD_APP_STATE ([^\n]*)$',
+                                    (out / 'serial.log').read_bytes().replace(b'\r', b''), re.M)
+                if closed != [b'gone']:
+                    raise ValueError('keyboard application did not close before the Calculator transition exercise')
+                print('KEYBOARD: app closed for the Calculator transition phase', flush=True)
             if args.exercise_calculator:
                 validate_desktop_serial((out / 'serial.log').read_bytes(), with_input=True)
                 if args.measure_performance:

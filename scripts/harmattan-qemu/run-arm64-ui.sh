@@ -417,8 +417,8 @@ case "$mode" in
     --gpu-diagnostic|--gpu-headless-diagnostic) set -- --system-ui on --device-orientation display --exercise-calculator --timeout 240 -- "$@" ;;
     --usability-diagnostic|--usability-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --splash off --display-handoff on --exercise-keyboard --exercise-transitions --timeout 480 -- "$@" ;;
     --chinese-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --splash off --display-handoff on --exercise-pinyin --timeout 600 -- "$@" ;;
-    --launcher-headless-diagnostic) set -- --launcher original --system-ui on --device-orientation display --compositor-animations on --splash off --exercise-keyboard --exercise-transitions --timeout 600 -- "$@" ;;
-    --launcher-chinese-headless-diagnostic) set -- --launcher original --system-ui on --device-orientation display --compositor-animations on --splash off --exercise-pinyin --timeout 600 -- "$@" ;;
+    --launcher-headless-diagnostic) set -- --launcher original --system-ui on --device-orientation display --compositor-animations on --display-handoff on --splash off --exercise-keyboard --exercise-transitions --timeout 600 -- "$@" ;;
+    --launcher-chinese-headless-diagnostic) set -- --launcher original --system-ui on --device-orientation display --compositor-animations on --display-handoff on --splash off --exercise-pinyin --timeout 600 -- "$@" ;;
     --animation-diagnostic|--animation-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --exercise-transitions --timeout 300 -- "$@" ;;
     --splash-diagnostic|--splash-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --splash on --exercise-transitions --timeout 300 -- "$@" ;;
     --handoff-diagnostic|--handoff-headless-diagnostic) set -- --system-ui on --device-orientation display --compositor-animations on --splash off --display-handoff on --exercise-transitions --timeout 300 -- "$@" ;;

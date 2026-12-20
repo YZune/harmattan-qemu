@@ -1592,13 +1592,22 @@ class ActivationInvokerDigestTests(unittest.TestCase):
 
     def test_calculator_desktop_uses_the_original_single_instance_option(self):
         line = LAUNCHER.DESKTOP_EXEC['/usr/share/applications/calc.desktop']
-        self.assertIn('Exec=/usr/bin/invoker --single-instance --wait-term --splash ', line)
+        self.assertEqual('Exec=/usr/bin/invoker --single-instance --wait-term --type=m '
+                         '/usr/bin/calc -local-theme', line)
+        # Splash belongs to the later stage: the snapshot Exec lines drop the
+        # stock --splash arguments so the unadapted original splash path does
+        # not black the screen before the boosted application paints.
+        self.assertNotIn('--splash', line)
+        for path, line in LAUNCHER.DESKTOP_EXEC.items():
+            self.assertNotIn('--splash', line)
         script = (SCRIPTS / 'launcher-guest.sh').read_text()
         # The snapshot removes calc.desktop's X-Maemo-Service so Home executes
         # the invoker entry instead of calling com.nokia.MApplicationIf.launch
         # (which has no reply in the boosted process).
         self.assertIn('/^X-Maemo-Service=/d', script)
         self.assertIn('--single-instance --wait-term', script)
+        self.assertIn('s| --splash [^ ]*||', script)
+        self.assertIn('s| --splash=[^ ]*||', script)
 
 
 if __name__ == '__main__':

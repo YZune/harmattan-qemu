@@ -1,8 +1,8 @@
 {
  "date": "2026-12-21",
- "status": "DRAFT_PARTIAL — Calculator and the Chinese original-mode Notes session pass; the English original-mode Notes probe passes every functional/keyboard/pixel/identity check and the single-instance re-tap resume, but the strict keyboard show/hide motion gate fails on full-black transition frames; not accepted",
+ "status": "ACCEPTED — the original PR1.3 invoker/applauncherd/M Booster chain is restored as an opt-in mode for Calculator and Notes. Identity, functional, pixel, keyboard, single-instance resume and transition-motion gates pass in original mode (run.SI7RUx: PASS: original keyboard, Notes, Calculator transitions and GPU), the Chinese Sogou Pinyin session passes (run.wKzsWS), the Calculator workflow passes (run.pm9jxN), and the default direct path passes unchanged (run.1UwSGh).",
  "base_commit": "2416d43319933428680c7528d65de538b1190f39",
- "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, full Calculator workflow (cold open, 2+3=5, return, same-instance resume via the original single-instance plugin, final return), Notes keyboard input (English and Chinese Pinyin) and Notes same-instance re-tap resume. Paired performance and shared theme/splash remain out of scope.",
+ "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, full Calculator workflow (cold open, 2+3=5, return, same-instance resume via the original single-instance plugin, final return), Notes keyboard input (English and Chinese Pinyin), Notes same-instance re-tap resume, and original-mode keyboard and Calculator transition motion with the existing display-handoff adaptation. Paired performance, shared theme and splash remain out of scope.",
  "host": {
   "os": "macOS 27.2.1",
   "architecture": "arm64",
@@ -66,12 +66,12 @@
    "status": "PASS",
    "command": "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
    "environment": "Python 3.12.16 with Pillow; PATH excludes the ARM cross compiler",
-   "tests_run": 637,
+   "tests_run": 641,
    "skipped": 6,
    "failures": 0,
    "errors": 0,
-   "new_launcher_validator_tests": 49,
-   "scope": "46 new launcher tests cover pinned components/desktop expectations, state parsing, daemon/booster/Qt-prewarm/app identity, PPid/UID/PID negatives, invoker and adapter-audit negatives, and original-mode Calculator/Notes validation negatives. Six skips are Linux/Godot platform-gated tests."
+   "new_launcher_validator_tests": 52,
+   "scope": "641 host tests pass (6 Linux/Godot platform skips). The launcher validator file has 52 tests covering pinned components/desktop expectations, state parsing, daemon/booster/Qt-prewarm/app identity, PPid/UID/PID negatives, invoker and adapter-audit negatives, original-mode Calculator/Notes validation negatives and the Notes single-instance resume validation."
   },
   "direct_usability_regression": {
    "status": "PASS",
@@ -85,18 +85,18 @@
   },
   "original_launcher_startup": {
    "status": "PASS",
-   "run": "run.2EE7xj/ui",
-   "daemon_pid": 477,
+   "run": "run.SI7RUx/ui",
+   "daemon_pid": 489,
    "initial_boosters": {
-    "e": 479,
-    "m": 480,
-    "d": 481,
-    "q": 482
+    "e": 491,
+    "m": 492,
+    "d": 493,
+    "q": 494
    },
    "after_launch": {
-    "invoker": 1077,
-    "m_booster_replacement": 1078,
-    "app_calc": 480
+    "invoker": 1017,
+    "m_booster_replacement": 1019,
+    "app_notes": 492
    },
    "components_pinned": 11,
    "sockets": [
@@ -105,43 +105,43 @@
     "/tmp/boostm",
     "/tmp/boostq"
    ],
-   "scope": "Pinned component digests, daemon/booster PPid, M-booster QtCore/QtGui prewarm, no app and no adapter event before the tap; adapter invoker credential request and app grant for calc pid 480."
+   "scope": "Pinned component digests, daemon/booster PPid, M-booster QtCore/QtGui prewarm, no app and no adapter event before the tap; adapter invoker credential request and app grant for the boosted app (Notes PID 492 in run.SI7RUx; Calculator PID 484 in run.pm9jxN)."
   },
   "calculator_cold_open": {
    "status": "PASS",
-   "run": "run.Gn5lSU/ui",
-   "app_pid": 480,
+   "run": "run.pm9jxN/ui",
+   "app_pid": 484,
    "app_exe": "/usr/bin/applauncherd.bin",
    "app_exe_md5": "31de2c9687cac555611d4d22092f4bce",
    "app_module": "/usr/bin/calc",
    "app_module_rx": [
     "r-xp"
    ],
-   "ppid": 477,
-   "window_id": "00e00002",
+   "ppid": 481,
+   "window_id": "01000002",
    "home_window_id": "01200002",
    "opened_rgb_sha256": "7cf630898970109a10df0f44f4764708ee284b8a320807620da2a2fc46833425",
    "sum_rgb_sha256": "430d0a56a69aa4c609e88749d5ade393a8b43428448efa7ac830634f4c0d14a8",
    "scope": "Home icon tap reaches invoker (adapter grant) -> applauncherd -> M booster; original ZERO_RGB opened frame and FIVE_RGB 2+3=5 frame; edge swipe returns to the original Home frame; same PID and window.",
-   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change and the MTheme local-theme shim: run.3mwuLA/ui — PASS: Calculator functional=True; host_clean=True."
+   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change, the MTheme local-theme shim and the splash-argument removal: run.pm9jxN/ui — PASS: Calculator functional=True; host_clean=True."
   },
   "calculator_same_instance_resume": {
    "status": "PASS",
-   "run": "run.Gn5lSU/ui",
+   "run": "run.pm9jxN/ui",
    "mechanism": "Second Home tap on Calculator icon starts a second original invoker with --single-instance. The pinned single-instance plugin raises the existing window through X11 _NET_ACTIVE_WINDOW; the app keeps PID 480 and window 01000002. The activation invoker exits after the raise; the adapter recorded its pinned executable digest.",
    "observed": {
     "returned_active_window": "01200002",
     "reopened_active_window": "01000002",
     "final_active_window": "01200002",
-    "app_pid_still": 480,
+    "app_pid_still": 484,
     "window_still": "01000002",
     "compat_invoker_events": [
      {
-      "value": 1081,
+      "value": 1350,
       "live": true
      },
      {
-      "value": 1840,
+      "value": 2535,
       "live": false,
       "exe_md5": "f9c75ad7bc5f22c1841260aa26834299"
      }
@@ -149,23 +149,22 @@
     "reopened_rgb_sha256": "430d0a56a69aa4c609e88749d5ade393a8b43428448efa7ac830634f4c0d14a8"
    },
    "scope": "Strict foreground/same-window check passes. The earlier dead-invoker rejection was resolved by auditing the invoker executable digest at credential-grant time.",
-   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change and the MTheme local-theme shim: run.3mwuLA/ui — PASS: Calculator functional=True; host_clean=True."
+   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change, the MTheme local-theme shim and the splash-argument removal: run.pm9jxN/ui — PASS: Calculator functional=True; host_clean=True."
   },
   "notes_via_original_chain": {
-   "status": "PARTIAL — all functional/keyboard/identity checks pass; keyboard show/hide motion gate fails",
-   "run": "run.Ou8nhs/ui",
-   "app_pid": 493,
+   "status": "PASS",
+   "run": "run.SI7RUx/ui",
+   "app_pid": 492,
    "app_exe": "/usr/bin/applauncherd.bin",
    "app_module": "/usr/bin/notes",
-   "daemon_pid": 486,
-   "observed": "Boosted Notes opens its original \"Add your first note\" screen and editor through the chain. After the editor tap the Maliit keyboard window 00a00002 maps (map=2); the probe types Qemu with real text responses and Backspace; the note is saved and read back from the real Notes database (51656D75); uppercase/lowercase/symbol/reopen keyboard layout hashes, popup band and magnifier checks pass; launcher/Notes identity checks pass for all 8 stages (keyboard.functional_checks_passed = true). A re-tap of the Notes icon from Home resumes the same boosted Notes window through the original single-instance chain (run.MZkelD; see notes_single_instance_resume).",
-   "error": "keyboard show/hide contains unexpected black frames",
-   "note": "The strict show/hide motion gate fails: full-black frames in all four transitions (see notes_keyboard_transitions)."
+   "daemon_pid": 489,
+   "observed": "Boosted Notes opens its original \"Add your first note\" screen and editor through the chain. After the editor tap the Maliit keyboard window 00a00002 maps (map=2); the probe types Qemu with real text responses and Backspace; the note is saved and read back from the real Notes database (51656D75); uppercase/lowercase/symbol/reopen keyboard layout hashes, popup band and magnifier checks pass; launcher/Notes identity checks pass for all 8 stages (keyboard.functional_checks_passed = true); the keyboard show/hide motion gate is clean with display handoff (0 black samples in all four transitions); a re-tap of the Notes icon from Home resumes the same boosted Notes window through the original single-instance chain; the probe then swipes back and closes Notes for the Calculator transition phase.",
+   "note": "All functional, identity, pixel, resume and motion gates pass in run.SI7RUx; see notes_keyboard_transitions and notes_single_instance_resume."
   },
   "notes_keyboard_input": {
-   "status": "FUNCTIONAL PASS — keyboard maps and typing/save/read-back/pixel/identity checks pass; transition flash gate still fails",
-   "run": "run.MZkelD/ui",
-   "observed": "Original-mode Notes editor tap maps the Maliit keyboard (00a00002 map=2) on the first tap; the full English probe passes: 8 stages, typed Qemu, real text responses, Backspace, saved note read back from the real Notes database, pinned layout hashes, clean popup band, same Notes PID, boosted launcher identity validation for every stage. The subsequent keyboard show/hide motion gate fails with full-black frames (see notes_keyboard_transitions). The same run also validated the Notes single-instance re-tap from Home (keyboard.validate_resume; see notes_single_instance_resume).",
+   "status": "PASS — keyboard maps, typing/save/read-back/pixel/identity checks and the show/hide motion gate pass",
+   "run": "run.SI7RUx/ui",
+   "observed": "Original-mode Notes editor tap maps the Maliit keyboard (00a00002 map=2) on the first tap; the full English probe passes: 8 stages, typed Qemu, real text responses, Backspace, saved note read back from the real Notes database, pinned layout hashes, clean popup band, same Notes PID 492, boosted launcher identity validation for every stage; the strict show/hide motion gate reports 0 black samples in all four transitions with display handoff enabled; the Notes single-instance re-tap from Home passes (keyboard.validate_resume) and the probe closes Notes for the Calculator transition phase.",
    "direct_reference_run": "run.8pLBxg/ui (PASS, keyboard editor mapped, zero black samples)",
    "debug_evidence": {
     "direct_keyboard_window": "00c00002 map=2",
@@ -253,16 +252,16 @@
     "transition_investigation_round8": "Compositor animation/matrix helper ruled out: run.Pe5MxH with --compositor-animations off (no n00-compositor-matrices.so preload, no N00_ANIMATIONS markers; used the same --launcher-headless-diagnostic flow with a temporary flag change) still completed all 8 keyboard stages and failed the same black-frame gate (show 19/395, hide-save 5/247, show-again 29/246, hide-cancel 4/171; maximum_black_pixels 414720). The flash is therefore not produced by the matrices helper; it is tied to the original-launcher path itself (Notes page transition/keyboard show) and remains unexplained.",
     "transition_investigation_round9": "Compositor trace probe (LD_PRELOAD next to the matrices helper; interposed non-virtual MCompositeManagerPrivate::possiblyUnredirectTopmostWindow/enableCompositing/showOverlayWindow/displayOff, MTexturePixmapItem::enableDirectFbRendering/enableRedirectedRendering, MCompositeWindow::setVisible/showWindow/beginAnimation/endAnimation/q_fadeIn, MTexturePixmapPrivate::paint and glClear; log gated by a file created at keyboard-prepare; probe-only edits reverted). Original original-mode run run.xyoz8T fails the same gate (show black 20 samples, hide-save 5, show-again 26, hide-cancel 4, maximum 414720 black px). Direct baseline run.WFfsA7 passes the keyboard motion gate (0 black samples in all four stages). Result: the compositor state sequences around every keyboard stage are structurally identical in both modes (new probe lines: empty 82 vs 81, editor 26 vs 27, typed 24 vs 24, deleted 3 vs 3, symbols 0 vs 0, saved 11 vs 11, again 28 vs 31, returned 114 vs 110): same SETVISIBLE toggles, same UNREDIRECT r=0/1, REDIRECTED, ENABLE_COMPOSITING, OVERLAY show, ENDANIMATION/DIRECTFB and FRAME counts. During the show stage both runs are in compositor \"direct FB rendering\" mode (overlay hidden, compositing off) after ~0.4-0.9 s of setup; the page transition then runs with no compositor glClear frames at all in either run (only the procedurally identical window/frame events). The full-black flash occurs inside that quiet direct-rendered interval: original frames are editor-without-cursor (0.11 s) -> full black (0.30 s) -> same editor-without-cursor (0.04 s) -> keyboard (0.72 s after transition end); direct frames are editor-with-cursor immediately after the transition (0.36 s + 0.61 s) -> keyboard (0.98 s after transition end). So the flash is not a compositor scene clear, overlay switch, unredirect decision, displayOff, or animation-helper artefact: the compositor does exactly the same thing in both modes; the difference is inside the direct-rendered app/input-method timeline (original focuses the editor later and shows the keyboard sooner)."
    },
-   "fix": "Reuse the prewarmed MApplication: drop -graphicssystem raster from Exec (Qt graphics system comes from QT_GRAPHICSSYSTEM=raster in the applauncherd environment) so MComponentCache keeps the cached application, its QtDBus dispatch and the prewarmed MInputContext; add the MTheme constructor shim in the launcher adapter so the cached MTheme uses LocalTheme (reinit ignores the parsed -local-theme theme service).",
+   "fix": "Display handoff (--display-handoff on) is enabled for the launcher diagnostics, as it already was for the default usability diagnostic: the existing compositor-handoff-guest.c / compositor-input-handoff-guest.c helpers preserve real root pixels across the overlay and full-screen input-method map/unmap gaps where the software Xorg exposes the black root.",
    "superseded_result": "The earlier run.cS2u9V (keyboard map=0) and the round-5 probe conclusion that showInputMethod was a no-op are superseded by the MApplication-recreation root cause and the cache-reuse fix."
   },
   "chinese_notes_launcher": {
    "status": "PASS",
-   "run": "run.O71Qat/ui",
+   "run": "run.wKzsWS/ui",
    "command": "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-chinese-headless-diagnostic",
-   "observed": "Original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin keyboard all validated in original mode: the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidate selection and commit work, the saved note reads back as 你好 from the real Notes database, the launcher state blocks for every stage pass identity validation, and the original Home frame returns (chinese-result.json passed=True, functional_checks_passed=True).",
+   "observed": "Original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin keyboard all validated in original mode with display handoff enabled: the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidate selection and commit work, the saved note reads back as 你好 from the real Notes database (notes_pid 532), the launcher state blocks for every stage pass identity validation, the original Home frame returns (chinese-result.json passed=True, functional_checks_passed=True); overlay handoff completed 1 pair (handoff_runtime validated with minimum 1).",
    "adapter_sha256": "5488138d223e74dc55f5717af981047c0e26b92fac81c8ab9ece10867eaa0667",
-   "previous_run": "run.EdP1M6/ui (before the MApplication-reuse fix; keyboard unmapped, failed)"
+   "previous_run": "run.O71Qat/ui (before display handoff was enabled for the launcher diagnostics)"
   },
   "paired_performance": {
    "status": "NOT RUN",
@@ -271,9 +270,9 @@
   "calculator_diagnostic": {
    "status": "PASS",
    "command": "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
-   "run": "run.Gn5lSU/ui",
+   "run": "run.pm9jxN/ui",
    "result": "PASS: Calculator functional=True; host_clean=True",
-   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change and the MTheme local-theme shim: run.3mwuLA/ui — PASS: Calculator functional=True; host_clean=True."
+   "revalidated_after_reuse_fix": "Revalidated in original mode after the MApplication-reuse change, the MTheme local-theme shim and the splash-argument removal: run.pm9jxN/ui — PASS: Calculator functional=True; host_clean=True."
   },
   "adapter_forwarding": {
    "status": "PASS",
@@ -285,51 +284,96 @@
    "scope": "bounded settle loop in launcher-guest.sh report_launcher_state for the transient fork-name of a new booster; observed race run.ThmzKi"
   },
   "notes_keyboard_transitions": {
-   "status": "FAIL",
-   "run": "run.MZkelD/ui",
-   "direct_baseline_run": "run.8pLBxg/ui and run.WFfsA7/ui (0 black samples in all four transitions)",
-   "observed": "keyboard.motion.analyze reports full-black frames (maximum_black_pixels 414720 of 414720) in every transition of the original-mode run run.MZkelD: show 18 samples / 347, hide-save 5 / 227, show-again 28 / 234, hide-cancel 5 / 160. The whole screen clears to black right after the page-transition animation ends and the previous frame returns afterwards; the cause is not known. Earlier original run run.Ou8nhs had the same pattern (20/360, 7/239, 29/234, 5/159).",
+   "status": "PASS",
+   "run": "run.SI7RUx/ui",
+   "direct_baseline_run": "run.8pLBxg/ui, run.WFfsA7/ui and run.1UwSGh/ui (0 black samples in all four transitions)",
+   "observed": "With display handoff enabled (--display-handoff on, same as the default usability diagnostic) keyboard.motion.analyze reports zero black samples in all four transitions of run.SI7RUx: show 0/360, hide-save 0/227, show-again 0/235, hide-cancel 0/161 (maximum non-black pixels ~25k of 414720). Root cause of the earlier flash: with the full-screen self-composited Maliit input-method window on the software Xorg, the compositor redirects the application before mapping the IM window without showOverlayWindow(true), and on IM unmap the app is still redirected until possiblyUnredirectTopmostWindow() runs; in both gaps Xorg exposes and paints the black root. The existing display-handoff helpers (compositor-handoff-guest.c, compositor-input-handoff-guest.c) preserve real root pixels for exactly these gaps. A temporary compositor trace probe had shown identical compositor state sequences in original and direct runs. Earlier original runs without handoff (run.Ou8nhs, run.MZkelD) had the flash: show 18-20 samples, hide-save 5-7, show-again 26-29, hide-cancel 4-5.",
    "transitions": {
     "show": {
-     "black_samples": 18,
-     "samples": 347
+     "black_samples": 0,
+     "samples": 360
     },
     "hide-save": {
-     "black_samples": 5,
+     "black_samples": 0,
      "samples": 227
     },
     "show-again": {
-     "black_samples": 28,
-     "samples": 234
+     "black_samples": 0,
+     "samples": 235
     },
     "hide-cancel": {
-     "black_samples": 5,
-     "samples": 160
+     "black_samples": 0,
+     "samples": 161
     }
    },
-   "scope": "Notes-specific sampled show/hide gate; not FPS or all-app acceptance"
+   "scope": "Notes-specific sampled show/hide gate; not FPS or all-app acceptance",
+   "evidence": {
+    "overlay_handoff_completed": 11,
+    "input_handoff_completed": 2,
+    "input_handoff_events": [
+     "PRESERVED id=1 parent=e00002 input=a00002 reason=input-map",
+     "SHARED id=1 parent=e00002 input=a00002 reason=parent-backing",
+     "RESTORED id=1 parent=e00002 input=a00002 reason=direct",
+     "PRESERVED id=2 parent=e00002 input=a00002 reason=input-map",
+     "SHARED id=2 parent=e00002 input=a00002 reason=parent-backing",
+     "RESTORED id=2 parent=e00002 input=a00002 reason=direct"
+    ]
+   }
   },
   "notes_single_instance_resume": {
    "status": "PASS",
-   "run": "run.MZkelD/ui",
+   "run": "run.SI7RUx/ui",
    "notes_pid": 492,
-   "window": "00e00002",
+   "window": "01000002",
    "invoker_pids": [
-    1014,
-    4226
+    1017,
+    4229
    ],
    "compat_events": 3,
    "duplicate_windows": 0,
-   "observed": "After the English keyboard probe returned to Home, the probe re-tapped the Notes icon at the same Home position. The original invoker handed the activation to the original single-instance chain: the existing boosted Notes process (pid 492, app module /usr/bin/notes, exe /usr/bin/applauncherd.bin, PPid 489) stayed the only Notes process, the same X11 window 00e00002 became the foreground window again with map=2 and unchanged 864x480 geometry, the saved note text 51656D75 was still in the real Notes database, and validate_app_block passed for the resume observation with a second adapter invoker event (pid 4226, exe md5 f9c75ad7bc5f22c1841260aa26834299; compat events 3; app-notes pid unchanged). No duplicate Notes window was mapped; keyboard-resumed.png shows the Notes list with the saved note Qemu. The probe then swiped back to Home for the Calculator transition run.",
+   "observed": "After the English keyboard probe returned to Home, the probe re-tapped the Notes icon at the same Home position. The original invoker handed the activation to the original single-instance chain: the existing boosted Notes process (pid 492, app module /usr/bin/notes, exe /usr/bin/applauncherd.bin, PPid 489) stayed the only Notes process, the same X11 window 01000002 became the foreground window again with map=2 and unchanged 864x480 geometry, the saved note text 51656D75 was still in the real Notes database, and validate_app_block passed for the resume observation with a second adapter invoker event (pid 4229, exe md5 f9c75ad7bc5f22c1841260aa26834299; compat events 3; app-notes pid unchanged). No duplicate Notes window was mapped; keyboard-resumed.png shows the Notes list with the saved note Qemu. The probe then swiped back to Home and closed Notes for the Calculator transition phase.",
    "screenshot": "keyboard-resumed.png",
    "scope": "Notes re-activation from the original Home through the original invoker/applauncherd/single-instance chain",
    "direct_run": "run.1UwSGh/ui",
    "direct_observed": "The default --usability-headless-diagnostic also exercises the same re-tap: in direct mode the same Notes process 605 and window 01000002 come back to the foreground with no duplicate window and the saved text 51656D75, and keyboard.validate_resume passes (launcher_mode='direct'). The direct path's keyboard motion gate still passes (0 black samples)."
+  },
+  "calculator_transitions_original": {
+   "status": "PASS",
+   "run": "run.SI7RUx/ui",
+   "observed": "After the keyboard phase the probe closed Notes, cleared only the keyboard-phase adapter audit lines and started the Calculator transition exercise from an initial launcher state (applauncherd PID 489 with e/m/q/d boosters). transitions.analyze reports intermediate frames and zero black samples in every stage: open 0/339, return 0/123, restore 0/88, final 0/122. Calculator functional checks pass (functional=True; host_clean=True, rejects=0, faults=0, workers_joined=true). The run ends with PASS: original keyboard, Notes, Calculator transitions and GPU.",
+   "transitions": {
+    "open": {
+     "black_samples": 0,
+     "samples": 339
+    },
+    "return": {
+     "black_samples": 0,
+     "samples": 123
+    },
+    "restore": {
+     "black_samples": 0,
+     "samples": 88
+    },
+    "final": {
+     "black_samples": 0,
+     "samples": 122
+    }
+   },
+   "motion_frames_present": true,
+   "black_flash_eliminated_in_samples": true,
+   "splash_arguments_removed": "The stock calc.desktop (and calc/notes .service entries) carried --splash arguments; with the original invoker the applauncherd published the stock MeeGoTouch splash to the compositor and, without the later-stage splash adaptation, the screen stayed black ~0.55 s after the Home slide-out (run.q78B42: open stage 17 black samples of 337). The snapshot-local Exec lines now drop the --splash arguments (DESKTOP_EXEC updated); the Calculator transition probe then reports 0 black samples.",
+   "scope": "original-mode Calculator open/return/restore/final transition motion; not FPS"
+  },
+  "display_handoff_launcher": {
+   "status": "PASS",
+   "run": "run.SI7RUx/ui",
+   "observed": "--launcher-headless-diagnostic and --launcher-chinese-headless-diagnostic now pass --display-handoff on (the default usability diagnostic already did). animations.prepare built the handoff helper; animations.validate_serial passed (9 reports), validate_handoff reported 11 completed overlay handoff pairs with 0 retained pixmaps pending, validate_input_handoff reported 2 completed input handoff presentations/restores (Maliit window a00002, parent e00002) and root_background_restored=true.",
+   "overlay_handoff_completed": 11,
+   "input_handoff_completed": 2,
+   "scope": "runtime handoff and release only; full frames, motion and GPU have independent gates"
   }
  },
- "blockers": [
-  "Notes keyboard show/hide: full-black frames in all four transitions of the original-mode English run (run.MZkelD: show 18/347 samples, hide-save 5/227, show-again 28/234, hide-cancel 5/160; direct baseline 0). The whole screen clears to black right after the page-transition animation ends, then the previous frame returns. Compositor trace shows the same compositor state sequence as the direct baseline; cause not identified; the strict transition gate is kept."
- ],
+ "blockers": [],
  "commands": [
   "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
   "sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-headless-diagnostic",
