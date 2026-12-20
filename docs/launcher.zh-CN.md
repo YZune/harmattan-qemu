@@ -1,13 +1,12 @@
-# 原版 PR1.3 启动服务与 M Booster —— 草稿阶段
+# 原版 PR1.3 启动服务与 M Booster
 
 [English](launcher.md) · [构建](building.zh-CN.md) · [状态](status.zh-CN.md) · [验证记录](launcher-validation.json)
 
-这是一个进行中的可选实验。它在当前 QEMU 客户机中恢复原版 PR1.3 的
+这是一个可选实验。它在当前 QEMU 客户机中恢复原版 PR1.3 的
 `invoker → applauncherd → M/E Booster → 应用` 启动链，不改变默认的
-direct-invoker 路径。**Calculator 与中文原版模式诊断均已端到端通过。原版模式下英文 Notes
-键盘探针现在能弹出 Maliit 键盘并通过全部输入、保存、回读与像素检查；但严格的键盘
-显示/隐藏运动门禁仍会失败——每次转场都有一段全黑闪烁，因此本阶段尚未被接受**：
-详见[已验证与受阻项](#已验证与受阻项)。
+direct-invoker 路径。**原版模式的 Calculator、英文 Notes 与中文 Sogou 拼音诊断均已端到端
+通过**，包括严格的键盘显示/隐藏与 Calculator 转场运动门禁：详见[已验证](#已验证)以及
+[键盘闪烁与 Calculator 冷启动间隙的解决](#已解决键盘显示隐藏闪烁与-calculator-冷启动黑屏间隙)。
 
 ## 本模式恢复的内容
 
@@ -130,7 +129,7 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
 状态报告在分类进程前最多等待 2 s（0.1 s 步进）让该瞬态名称变为 `booster-*`，
 因此“恰好一个守护进程”的规则保持严格，同时避免该 fork 竞态。
 
-## 已验证与受阻项
+## 已验证
 
 已记录运行中的验证结果（见[验证记录](launcher-validation.json)）：
 

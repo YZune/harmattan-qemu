@@ -1,16 +1,15 @@
-# Original PR1.3 launcher and M Booster — draft stage
+# Original PR1.3 launcher and M Booster
 
 [简体中文](launcher.zh-CN.md) · [Building](building.md) · [Status](status.md) · [Validation record](launcher-validation.json)
 
-This is a work-in-progress, opt-in experiment. It restores the original PR1.3
+This is an opt-in experiment. It restores the original PR1.3
 `invoker → applauncherd → M/E Booster → application` launch chain in this QEMU
-guest without changing the default direct-invoker path. **The Calculator
-and Chinese original-mode diagnostics pass end to end. In original mode the
-English Notes keyboard probe now shows the Maliit keyboard and passes every
-typing, save, read-back and pixel check; the strict keyboard show/hide motion
-gate still fails because each transition contains a short full-black flash, so
-the stage is not accepted yet**: see
-[what is verified and what is blocked](#what-is-verified-and-what-is-blocked).
+guest without changing the default direct-invoker path. **The original-mode
+Calculator, English Notes and Chinese Sogou Pinyin diagnostics pass end to
+end**, including the strict keyboard show/hide and Calculator transition
+motion gates: see
+[what is verified](#what-is-verified) and the
+[resolution of the earlier keyboard flash and Calculator cold-open gap](#resolved-keyboard-showhide-flash-and-calculator-cold-open-gap).
 
 ## What the mode restores
 
@@ -162,7 +161,7 @@ booster, applauncherd forks a fresh booster whose task name still reads
 steps) for that transient name to become `booster-*` before classifying
 processes, so the exact-one-daemon rule stays strict without a fork race.
 
-## What is verified and what is blocked
+## What is verified
 
 Verified in the recorded runs (see the [validation record](launcher-validation.json)):
 
