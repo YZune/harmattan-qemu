@@ -91,15 +91,15 @@ case "$mode" in
         test "$#" -ge 2 && test -n "$user_profile" || {
             echo '--install-packages requires HARMATTAN_USER_PROFILE and one or more reviewed .deb paths.' >&2; exit 2;
         } ;;
-    interactive|--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--smoke|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-diagnostic|--calculator-headless-diagnostic|--orientation-diagnostic|--orientation-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic|--performance-diagnostic|--performance-headless-diagnostic) ;;
-    *) echo "Usage: sh $0 [--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--smoke|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-diagnostic|--calculator-headless-diagnostic|--orientation-diagnostic|--orientation-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic|--performance-diagnostic|--performance-headless-diagnostic]" >&2; exit 2 ;;
+    interactive|--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--chinese-profile-diagnostic|--smoke|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-diagnostic|--calculator-headless-diagnostic|--orientation-diagnostic|--orientation-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic|--performance-diagnostic|--performance-headless-diagnostic) ;;
+    *) echo "Usage: sh $0 [--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--chinese-profile-diagnostic|--smoke|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-diagnostic|--calculator-headless-diagnostic|--orientation-diagnostic|--orientation-headless-diagnostic|--gpu-diagnostic|--gpu-headless-diagnostic|--animation-diagnostic|--animation-headless-diagnostic|--splash-diagnostic|--splash-headless-diagnostic|--handoff-diagnostic|--handoff-headless-diagnostic|--startup-input-diagnostic|--startup-input-headless-diagnostic|--performance-diagnostic|--performance-headless-diagnostic]" >&2; exit 2 ;;
 esac
 if [ "$mode" != --install-packages ]; then test "$#" -le 1 || exit 2; fi
 # Existing diagnostics retain their historical build/idle defaults. Normal use
 # and the combined regression share the verified idle/input-capable build.
 runtime=${HARMATTAN_UI_RUNTIME:-}
 if [ -z "$runtime" ]; then
-    case "$mode" in interactive|--startup-headless-diagnostic|--audio-diagnostic|--install-packages|--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic) runtime=responsive ;; *) runtime=legacy ;; esac
+    case "$mode" in interactive|--startup-headless-diagnostic|--audio-diagnostic|--install-packages|--network-diagnostic|--storage-diagnostic|--usability-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--chinese-profile-diagnostic) runtime=responsive ;; *) runtime=legacy ;; esac
 fi
 case "$runtime" in
     responsive) default_bin="$work_root/qemu-9.1.3-interaction/build-arm64-interaction"; default_idle=wfi ;;
@@ -214,7 +214,7 @@ case "$mode" in
     --audio-diagnostic|--install-packages) display=none ;;
     # The touch-only guest has no pointer to replace Cocoa's hidden host cursor.
     interactive) display="$display,show-cursor=on" ;;
-    --network-diagnostic|--storage-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-headless-diagnostic|--orientation-headless-diagnostic|--gpu-headless-diagnostic|--animation-headless-diagnostic|--splash-headless-diagnostic|--handoff-headless-diagnostic|--startup-input-headless-diagnostic|--performance-headless-diagnostic) display=none ;;
+    --network-diagnostic|--storage-diagnostic|--usability-headless-diagnostic|--chinese-headless-diagnostic|--chinese-profile-diagnostic|--serial-smoke|--headless-smoke|--display-smoke|--input-smoke|--landscape-smoke|--calculator-headless-diagnostic|--orientation-headless-diagnostic|--gpu-headless-diagnostic|--animation-headless-diagnostic|--splash-headless-diagnostic|--handoff-headless-diagnostic|--startup-input-headless-diagnostic|--performance-headless-diagnostic) display=none ;;
 esac
 if [ "$mode" = --landscape-smoke ]; then rotation=0; fi
 if [ "$display" = none ]; then N00_COCOA_N9_SKIN=off; fi
@@ -385,6 +385,9 @@ case "$mode" in
         exec "$python_bin" -B "$repo_root/scripts/harmattan-qemu/smoke-arm64-storage.py" \
             --output "$run_root/storage" --base "$run_root/pr13-backing.raw" \
             --image-tool "$bin_root/qemu-img" -- "$@" ;;
+    --chinese-profile-diagnostic)
+        exec "$python_bin" -B "$repo_root/scripts/harmattan-qemu/smoke-arm64-chinese-profile.py" \
+            --output "$run_root/chinese-profile" -- "$@" ;;
     --network-diagnostic)
         exec "$python_bin" -B "$repo_root/scripts/harmattan-qemu/smoke-arm64-network.py" \
             --output "$run_root/network" -- "$@" ;;

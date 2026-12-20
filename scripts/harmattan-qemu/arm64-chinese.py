@@ -74,6 +74,7 @@ ENV_PROCESSES = ('meegotouchhome', 'mcompositor', 'mthemedaemon', 'sysuid', 'mee
 PINYIN_TEXT = '你好'
 PINYIN_HEX = PINYIN_TEXT.encode().hex().upper()
 STAGES = ('notes', 'layout_en', 'layout_zh', 'candidates', 'committed', 'saved', 'returned')
+PHASES = ('bootstrap', 'theme', 'compositor', 'home', 'settled', 'final')
 
 # QEMU portrait 480x864 touch positions.  Keys share the geometry of the
 # English keyboard in the same 480-pixel-wide window: n, i, h, a, o spells
@@ -110,6 +111,11 @@ EXPECTED = {
 }
 # Stable Home label/icon region (no status bar clock), pinned by the same run.
 HOME_SHA = '6aa6415ec01fd25b4e5785448cd963a2dd9234a336b3e8a0780a27518bf0f1dc'
+# Fresh English snapshot pin (no status bar clock) used by the profile
+# on -> off regression to prove the previous session is restored.
+ENGLISH_HOME_SHA = 'a9d02684ddfb124fd0b34f96c648462686f5cbebbf4f0fa61f4b2f2fd91b9298'
+# Previous-preference seed used by the bounded profile regression.
+SEEDED_LAYOUTS = '[libmeego-keyboard.so,en_gb.xml,libmeego-keyboard.so,ru.xml]'
 
 # English layout on the same 480x864 keyboard was pinned by the existing
 # arm64-keyboard regression; the first Pinyin frame must start from it.
@@ -127,6 +133,9 @@ def prepare():
 
 
 def _block(data, begin, end, flags=re.S):
+    lines = data.splitlines()
+    if lines.count(begin) != 1 or lines.count(end) != 1:
+        raise ValueError('missing or ambiguous Chinese evidence')
     matches = re.findall(begin + rb'\n(.*?)\n' + end, data, flags)
     if len(matches) != 1:
         raise ValueError('missing or ambiguous Chinese evidence')
@@ -140,10 +149,65 @@ def _unique(pattern, data, flags=re.M):
     return matches[0]
 
 
-def validate_state(data, *, expected_ime_pid=None, require_notes=False):
-    """Check the original locale, resources, font, environment and Sogou map."""
+def validate_command_status(data, tag):
+    """Require one zero exit status and one completion marker for a guest command.
+
+    The completion marker is printed unconditionally so a failed command is
+    still observable; the separate exit line is what rejects it.
+    """
+    data = data.replace(b'\r', b'')
+    prefix = ('N00_CHINESE_COMMAND_EXIT_' + tag + '_').encode()
+    exits = [line[len(prefix):] for line in data.splitlines() if line.startswith(prefix)]
+    done = ('N00_CHINESE_COMMAND_DONE_' + tag).encode()
+    if exits != [b'0'] or data.splitlines().count(done) != 1:
+        raise ValueError('guest command %s did not report one zero exit' % tag)
+    return True
+
+
+def parse_gconf_session(data):
+    """Parse the GConf effective values and persistent-store fingerprint."""
+    data = data.replace(b'\r', b'')
+    block = _block(data, rb'N00_GCONF_SESSION_BEGIN', rb'N00_GCONF_SESSION_END')
+    private = _unique(rb'^N00_GCONF_PRIVATE_PATH ([01])$', block)
+    values = {}
+    store = {}
+    for line in block.decode('utf-8', 'replace').splitlines():
+        if line.startswith('N00_GCONF_PRIVATE_PATH '):
+            continue
+        match = re.fullmatch(r'N00_GCONF_VALUE (/[^=]+)=(.*)', line)
+        if match:
+            key, value = match.groups()
+            if key in values:
+                raise ValueError('duplicate GConf session value: ' + key)
+            values[key] = value
+            continue
+        match = re.fullmatch(r'N00_GCONF_STORE_FILE ([0-9a-f]{32})  (.+)', line)
+        if match:
+            digest, path = match.groups()
+            if path in store:
+                raise ValueError('duplicate GConf store file: ' + path)
+            store[path] = digest
+            continue
+        raise ValueError('unexpected GConf session line: ' + line)
+    if set(values) != set(GCONF):
+        raise ValueError('GConf session report did not include all session keys')
+    return {'private_path': private == b'1', 'values': values, 'store_files': store}
+
+
+def validate_state(data, *, expected_pids, require_notes=True):
+    """Check the original locale, resources, font, environment and Sogou map.
+
+    ``expected_pids`` must come from process evidence already validated by
+    the caller (desktop shell report, System UI owner, Maliit and Notes), so
+    an environment row cannot be satisfied by an unrelated process of the
+    same name.
+    """
     data = data.replace(b'\r', b'')
     block = _block(data, rb'N00_CHINESE_STATE_BEGIN', rb'N00_CHINESE_STATE_END')
+
+    isolated = _unique(rb'^N00_CHINESE_GCONF_SOURCE_ISOLATED ([01])$', block)
+    if isolated != b'1':
+        raise ValueError('Chinese GConf overrides are not isolated from saved settings')
 
     gconf = _block(block, rb'N00_CHINESE_GCONF_BEGIN', rb'N00_CHINESE_GCONF_END')
     values = {}
@@ -183,14 +247,23 @@ def validate_state(data, *, expected_ime_pid=None, require_notes=False):
             raise ValueError('invalid Chinese process environment line')
         processes.setdefault(match.group(1), []).append(
             (int(match.group(2)), match.group(3), match.group(4)))
-    required = list(ENV_PROCESSES) + (['notes'] if require_notes else [])
-    for name in required:
-        if not processes.get(name):
-            raise ValueError('missing Chinese process environment for ' + name)
-    for name, rows in processes.items():
-        for pid, lang, lc_all in rows:
-            if lang != 'LANG=zh_CN' or lc_all != 'LC_ALL=zh_CN':
-                raise ValueError(f'{name} pid {pid} kept a non-Chinese locale')
+    required = set(ENV_PROCESSES) | ({'notes'} if require_notes else set())
+    if not isinstance(expected_pids, dict) or set(expected_pids) != required:
+        raise ValueError('expected process identities differ from the Chinese probe')
+    if (any(type(pid) is not int or pid <= 0 for pid in expected_pids.values())
+            or len(set(expected_pids.values())) != len(expected_pids)):
+        raise ValueError('expected process identities must be unique positive PIDs')
+    if set(processes) != required:
+        raise ValueError('Chinese process environment set differs')
+    for name, expected_pid in expected_pids.items():
+        rows = processes[name]
+        if len(rows) != 1:
+            raise ValueError('missing or duplicate Chinese environment row for ' + name)
+        pid, lang, lc_all = rows[0]
+        if pid != expected_pid:
+            raise ValueError(f'{name} environment PID disagrees with verified identity')
+        if lang != 'LANG=zh_CN' or lc_all != 'LC_ALL=zh_CN':
+            raise ValueError(f'{name} pid {pid} kept a non-Chinese locale')
 
     font = _block(block, rb'N00_CHINESE_FONT_BEGIN', rb'N00_CHINESE_FONT_END').decode('utf-8', 'replace')
     font_lines = [line for line in font.splitlines() if line.strip()]
@@ -204,12 +277,50 @@ def validate_state(data, *, expected_ime_pid=None, require_notes=False):
     mapped = _unique(rb'^N00_CHINESE_SOGOU_MAPPED ([01])$', engine)
     if mapped != b'1':
         raise ValueError('Sogou engine was not mapped in the original Maliit process')
-    if expected_ime_pid is not None and int(ime) != expected_ime_pid:
+    if int(ime) != expected_pids['meego-im-uiserver']:
         raise ValueError('Sogou mapping is not in the original input method process')
     return {'gconf': values, 'locale': [line for line in lines if line.startswith(('LANG=', 'LC_ALL='))],
             'resources': len(found), 'processes': {name: [row[0] for row in rows]
                                                    for name, rows in processes.items()},
             'font': matched[0], 'ime_pid': int(ime), 'sogou_mapped': True}
+
+
+def finalize_result(functional_result, *, qemu_exit, phases, host_data, host_validator):
+    """Set the final Pinyin verdict only after QEMU exit and host graphics checks.
+
+    The functional result is data collected while the guest was alive.  A
+    fault-injected nonzero exit, incomplete shell phase, or GPU fault/reject or
+    incomplete worker teardown must keep the published result failed.
+    """
+    final = dict(functional_result)
+    final['qemu_exit'] = qemu_exit
+    final['phase_exits'] = {}
+    final['host_graphics_clean'] = False
+    final['passed'] = False
+    try:
+        final['phase_exits'] = {name: int(item['exit']) for name, item in phases.items()}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        final['phase_exits'] = {}
+    try:
+        host = host_validator(host_data)
+    except Exception as error:
+        final['host_error'] = f'{type(error).__name__}: {error}'
+    else:
+        final['host'] = host
+        final['host_graphics_clean'] = isinstance(host, dict) and host.get('clean') is True
+    if final.get('functional_checks_passed') is not True:
+        final['error'] = final.get('error') or 'Chinese functional checks did not pass'
+    elif qemu_exit != 0:
+        final['error'] = f'QEMU exited with status {qemu_exit}'
+    elif set(final['phase_exits']) != set(PHASES):
+        final['error'] = 'Chinese guest shell phases are incomplete'
+    elif any(final['phase_exits'].values()):
+        final['error'] = 'one or more Chinese guest shell phases failed'
+    elif not final['host_graphics_clean']:
+        final['error'] = final.get('host_error') or 'System UI host graphics were not clean'
+    else:
+        final['passed'] = True
+    return final
 
 
 def region_sha(raw_frame, region):
@@ -281,9 +392,13 @@ def run_probe(qmp, serial, wait_line, capture, display, rotation, out, drain):
     if rotation != 270:
         raise ValueError('Pinyin probe requires upright portrait')
 
-    def command(text, marker):
-        serial.sendall((text + f"; printf '\\n{marker}\\n'\n").encode())
+    def command(text, tag):
+        marker = f'N00_CHINESE_COMMAND_DONE_{tag}'
+        serial.sendall((text + "; chinese_rc=$?; "
+                        f"printf '\\nN00_CHINESE_COMMAND_EXIT_{tag}_%s\\n' \"$chinese_rc\"; "
+                        f"printf '\\n{marker}\\n'\n").encode())
         wait_line(marker.encode())
+        validate_command_status((out / 'serial.log').read_bytes(), tag)
 
     def wait(seconds):
         drain(seconds)
@@ -306,16 +421,19 @@ def run_probe(qmp, serial, wait_line, capture, display, rotation, out, drain):
 
     def observe(stage, delay=1.5):
         wait(delay)
-        command("printf '\\nN00_KEYBOARD_BEGIN_%s\\n'; sh /tmp/n00-shell-guest.sh keyboard-inspect; "
-                "printf '\\nN00_KEYBOARD_EXIT_%s_%%s\\n' $?" % (stage, stage),
-                f'N00_KEYBOARD_DONE_{stage}')
+        # Keep the keyboard block markers for Notes validation and make the
+        # wrapper capture the inspector's own status before returning.
+        text = ("printf '\\nN00_KEYBOARD_BEGIN_%s\\n'; sh /tmp/n00-shell-guest.sh keyboard-inspect; "
+                "chinese_rc=$?; printf '\\nN00_KEYBOARD_EXIT_%s_%%s\\nN00_KEYBOARD_DONE_%s\\n' "
+                "\"$chinese_rc\"; (exit \"$chinese_rc\")")
+        command(text % (stage, stage, stage), 'inspect-' + stage)
         capture('pinyin-' + stage)
         print('PINYIN: ' + stage, flush=True)
 
-    command('sh /tmp/n00-shell-guest.sh keyboard-prepare', 'N00_KEYBOARD_PREPARED')
+    command('sh /tmp/n00-shell-guest.sh keyboard-prepare', 'prepare')
     # The real, partially visible Notes icon at Home's bottom edge.
     tap(*NOTES_TILE_TAP)
-    command('sh /tmp/n00-shell-guest.sh chinese-wait-notes', 'N00_CHINESE_NOTES_WAIT_DONE')
+    command('sh /tmp/n00-shell-guest.sh chinese-wait-notes', 'wait-notes')
     wait(7)
     observe('notes')
     # Tap the empty note body to raise the original keyboard. The English
@@ -345,7 +463,7 @@ def run_probe(qmp, serial, wait_line, capture, display, rotation, out, drain):
     pointer(420, 420, False)
     wait(5)
     observe('returned')
-    command('sh /tmp/n00-shell-guest.sh chinese-state', 'N00_CHINESE_STATE_DONE')
+    command('sh /tmp/n00-shell-guest.sh chinese-state', 'state')
     frames = {stage: display.native_ppm((out / ('pinyin-' + stage + '.ppm')).read_bytes(), rotation)
               for stage in STAGES}
     described = describe_frames(frames)

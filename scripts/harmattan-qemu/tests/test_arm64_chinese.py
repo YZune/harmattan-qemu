@@ -9,6 +9,17 @@ CHINESE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHINESE)
 KEYBOARD = CHINESE.keyboard
 HOME = {'home_window': '00000010'}
+EXPECTED_PIDS = {
+    'meegotouchhome': 333,
+    'mcompositor': 277,
+    'mthemedaemon': 249,
+    'sysuid': 287,
+    'meego-im-uiserver': 405,
+    'notes': 400,
+}
+UI_SPEC = importlib.util.spec_from_file_location('systemui_for_chinese', SCRIPTS/'arm64-systemui.py')
+SYSTEMUI = importlib.util.module_from_spec(UI_SPEC)
+UI_SPEC.loader.exec_module(SYSTEMUI)
 
 
 def process(pid=400):
@@ -16,15 +27,16 @@ def process(pid=400):
             f'PPid:\t1\nTracerPid:\t0\nUid:\t29999\t29999\t29999\t29999\n')
 
 
-def state(ime_pid=369, notes=True):
+def state(notes=True):
     gconf = '\n'.join(f'{key}={value}' for key, value in CHINESE.GCONF.items())
     resources = '\n'.join(f'N00_CHINESE_RESOURCE {path} {digest}'
                           for path, digest in sorted(CHINESE.RESOURCES.items()))
-    envs = [f'N00_CHINESE_ENV {name} pid=100 LANG=zh_CN LC_ALL=zh_CN'
+    envs = [f'N00_CHINESE_ENV {name} pid={EXPECTED_PIDS[name]} LANG=zh_CN LC_ALL=zh_CN'
             for name in CHINESE.ENV_PROCESSES]
     if notes:
         envs.append('N00_CHINESE_ENV notes pid=400 LANG=zh_CN LC_ALL=zh_CN')
     return ('\nN00_CHINESE_STATE_BEGIN\n'
+            'N00_CHINESE_GCONF_SOURCE_ISOLATED 1\n'
             'N00_CHINESE_GCONF_BEGIN\n' + gconf + '\nN00_CHINESE_GCONF_END\n'
             'N00_CHINESE_LOCALE_BEGIN\nLANG=zh_CN\nLC_ALL=zh_CN\nLC_CTYPE="zh_CN"\nN00_CHINESE_LOCALE_END\n'
             'N00_CHINESE_LOCALES_BEGIN\nC zh_CN zh_CN.utf8 \nN00_CHINESE_LOCALES_END\n'
@@ -35,8 +47,39 @@ def state(ime_pid=369, notes=True):
             'MHei18030C5|/usr/share/fonts/nokia/MHei18030C5.ttf\n'
             'N00_CHINESE_FONT_END\n'
             'N00_CHINESE_ENGINE_BEGIN\n'
-            f'N00_CHINESE_IME_PID {ime_pid}\nN00_CHINESE_SOGOU_MAPPED 1\n'
+            f'N00_CHINESE_IME_PID {EXPECTED_PIDS["meego-im-uiserver"]}\nN00_CHINESE_SOGOU_MAPPED 1\n'
             'N00_CHINESE_ENGINE_END\nN00_CHINESE_STATE_END\n').encode()
+
+
+def validate(data, *, require_notes=True):
+    return CHINESE.validate_state(data, expected_pids=EXPECTED_PIDS, require_notes=require_notes)
+
+
+def host_log():
+    lines = [b'N00_GLES connect client=0 abi=1']
+    for client in (1, 2, 3):
+        lines += [f'N00_GLES connect client={client} abi=2'.encode(),
+                  f'N00_GLES current client={client} es=2 renderer=Apple Test GPU'.encode()]
+    lines += [b'N00_GLES terminate client=1 released=1 backend=retained',
+              b'N00_GLES terminate client=1 rejected=bad-display']
+    lines += [f'N00_GLES disconnect client={c}'.encode() for c in (1, 2, 3, 0)]
+    lines += [b'N00_GLES render compiles=9 links=6 uploads=108 draws=454 rejects=0',
+              b'N00_GLES summary calls=12201 swaps=131 faults=0 workers=joined']
+    return b'\n'.join(lines) + b'\n'
+
+
+def phase_exits(value=0):
+    return {name: {'exit': value} for name in CHINESE.PHASES}
+
+
+def gconf_session(values=None, store=None, private=False):
+    values = CHINESE.GCONF if values is None else values
+    store = {'/etc/osso-af-init/gconf-dir/meegotouch/i18n/%gconf.xml': 'a' * 32} if store is None else store
+    lines = ['N00_GCONF_SESSION_BEGIN', 'N00_GCONF_PRIVATE_PATH ' + ('1' if private else '0')]
+    lines += [f'N00_GCONF_VALUE {key}={value}' for key, value in values.items()]
+    lines += [f'N00_GCONF_STORE_FILE {digest}  {path}' for path, digest in store.items()]
+    lines += ['N00_GCONF_SESSION_END']
+    return ('\n' + '\n'.join(lines) + '\n').encode()
 
 
 def stage_block(stage, notes_pid=400):
@@ -71,13 +114,16 @@ def frames():
 
 class ChineseStateTests(unittest.TestCase):
     def test_original_locale_resources_font_environment_and_sogou(self):
-        result = CHINESE.validate_state(state(), expected_ime_pid=369, require_notes=True)
+        result = validate(state())
         self.assertEqual(result['resources'], len(CHINESE.RESOURCES))
         self.assertEqual(result['gconf']['/meegotouch/i18n/language'], 'zh')
         self.assertEqual(result['gconf']['/meegotouch/inputmethods/onscreen/enabled'], CHINESE.LAYOUTS)
         self.assertTrue(result['sogou_mapped'])
-        self.assertEqual(result['ime_pid'], 369)
+        self.assertEqual(result['ime_pid'], 405)
         self.assertIn('MHei18030C5.ttf', result['font'])
+        self.assertEqual(result['processes']['meegotouchhome'], [333])
+        self.assertEqual(result['processes']['sysuid'], [287])
+        self.assertEqual(result['processes']['meego-im-uiserver'], [405])
         self.assertEqual(result['processes']['notes'], [400])
 
     def test_native_locked_six_resources_are_pinned(self):
@@ -105,7 +151,7 @@ class ChineseStateTests(unittest.TestCase):
                          (CHINESE.LAYOUTS, '[libmeego-keyboard.so,en_gb.xml]')):
             with self.subTest(new=new):
                 with self.assertRaises(ValueError):
-                    CHINESE.validate_state(state().replace(old.encode(), new.encode()))
+                    validate(state().replace(old.encode(), new.encode()))
 
     def test_missing_replaced_or_mismatched_resources_fail(self):
         text = state()
@@ -119,38 +165,215 @@ class ChineseStateTests(unittest.TestCase):
             CHINESE.RESOURCES['usr/share/l10n/meegotouch/volume_zh.qm'].encode() + b'\n', b'')
         for bad in (missing, changed, truncated):
             with self.assertRaises(ValueError):
-                CHINESE.validate_state(bad)
+                validate(bad)
 
     def test_locale_environment_and_font_are_required(self):
         for old, new in ((b'LC_ALL=zh_CN\nLC_CTYPE', b'LC_ALL=C\nLC_CTYPE'),
                          (b'C zh_CN zh_CN.utf8', b'C en_US en_US.utf8'),
                          (b'LANG=zh_CN\nLC_ALL=zh_CN\nLC_CTYPE', b'LANG=C\nLC_ALL=C\nLC_CTYPE'),
-                         (b'N00_CHINESE_ENV mcompositor pid=100 LANG=zh_CN LC_ALL=zh_CN',
-                          b'N00_CHINESE_ENV mcompositor pid=100 LANG=C LC_ALL=C')):
+                         (b'N00_CHINESE_ENV mcompositor pid=277 LANG=zh_CN LC_ALL=zh_CN',
+                          b'N00_CHINESE_ENV mcompositor pid=277 LANG=C LC_ALL=C')):
             with self.subTest(new=new):
                 text = state().replace(old, new, 1)
                 with self.assertRaises(ValueError):
-                    CHINESE.validate_state(text)
+                    validate(text)
         font = state().replace(b'MHei18030C5|/usr/share/fonts/nokia/MHei18030C5.ttf',
                                b'DejaVu Sans|/usr/share/fonts/dejavu/DejaVuSans.ttf')
         with self.assertRaises(ValueError):
-            CHINESE.validate_state(font)
+            validate(font)
 
     def test_sogou_mapping_must_belong_to_the_original_ime(self):
-        self.assertEqual(CHINESE.validate_state(state(), expected_ime_pid=369)['ime_pid'], 369)
+        self.assertEqual(validate(state())['ime_pid'], 405)
         for bad in (state().replace(b'N00_CHINESE_SOGOU_MAPPED 1', b'N00_CHINESE_SOGOU_MAPPED 0'),
-                    state(ime_pid=370),
-                    state().replace(b'N00_CHINESE_IME_PID 369', b'N00_CHINESE_IME_PID absent')):
+                    state().replace(b'N00_CHINESE_IME_PID 405', b'N00_CHINESE_IME_PID 370'),
+                    state().replace(b'N00_CHINESE_IME_PID 405', b'N00_CHINESE_IME_PID absent')):
             with self.assertRaises(ValueError):
-                CHINESE.validate_state(bad, expected_ime_pid=369)
+                validate(bad)
         with self.assertRaises(ValueError):
-            CHINESE.validate_state(state(notes=False), expected_ime_pid=369, require_notes=True)
+            validate(state(notes=False), require_notes=True)
 
     def test_state_block_must_be_unique(self):
         with self.assertRaises(ValueError):
-            CHINESE.validate_state(state() + state())
+            validate(state() + state())
         with self.assertRaises(ValueError):
-            CHINESE.validate_state(b'no Chinese state here')
+            validate(b'no Chinese state here')
+
+    def test_environment_rows_match_verified_process_pids(self):
+        # Changing only one environment PID must fail even when the engine
+        # mapping and Notes database evidence still carry the verified PIDs.
+        for name in ('meegotouchhome', 'mcompositor', 'mthemedaemon', 'sysuid',
+                     'meego-im-uiserver', 'notes'):
+            old = f'N00_CHINESE_ENV {name} pid={EXPECTED_PIDS[name]} '.encode()
+            new = f'N00_CHINESE_ENV {name} pid=888 '.encode()
+            with self.subTest(name=name):
+                self.assertIn(old, state())
+                with self.assertRaises(ValueError):
+                    validate(state().replace(old, new, 1))
+        with self.assertRaises(ValueError):
+            CHINESE.validate_state(state(), expected_pids={
+                **EXPECTED_PIDS, 'meego-im-uiserver': 402})
+        with self.assertRaises(ValueError):
+            CHINESE.validate_state(state(), expected_pids={
+                **EXPECTED_PIDS, 'sysuid': EXPECTED_PIDS['meegotouchhome']})
+        duplicate = state().replace(
+            b'N00_CHINESE_ENV notes pid=400 LANG=zh_CN LC_ALL=zh_CN\n',
+            b'N00_CHINESE_ENV notes pid=400 LANG=zh_CN LC_ALL=zh_CN\n' * 2)
+        missing = state().replace(b'N00_CHINESE_ENV sysuid pid=287 LANG=zh_CN LC_ALL=zh_CN\n', b'')
+        extra = state().replace(
+            b'N00_CHINESE_ENV_END', b'N00_CHINESE_ENV other pid=999 LANG=zh_CN LC_ALL=zh_CN\nN00_CHINESE_ENV_END')
+        for bad in (duplicate, missing, extra):
+            with self.assertRaises(ValueError):
+                validate(bad)
+        without_notes = {name: pid for name, pid in EXPECTED_PIDS.items() if name != 'notes'}
+        with self.assertRaises(ValueError):
+            CHINESE.validate_state(state(), expected_pids=without_notes)
+
+    def test_private_gconf_source_must_be_isolated(self):
+        self.assertTrue(validate(state()))
+        with self.assertRaises(ValueError):
+            validate(state().replace(b'N00_CHINESE_GCONF_SOURCE_ISOLATED 1',
+                                     b'N00_CHINESE_GCONF_SOURCE_ISOLATED 0'))
+        with self.assertRaises(ValueError):
+            validate(state().replace(b'N00_CHINESE_GCONF_SOURCE_ISOLATED 1\n', b''))
+
+
+class ChineseGuestScriptTests(unittest.TestCase):
+    def test_private_gconf_session_is_cleaned_on_exit_and_next_boot(self):
+        guest = (SCRIPTS / 'chinese-guest.sh').read_text()
+        bootstrap = (SCRIPTS / 'diagnose-shell-guest.sh').read_text()
+        self.assertIn("chinese_gconf_home=/tmp/n00-chinese-gconf", guest)
+        self.assertIn("chinese_gconf_marker='# N00_CHINESE_SESSION_GCONF'", guest)
+        self.assertIn('xml:readwrite:%s/.gconf', guest)
+        self.assertIn('/root/.gconf.path', guest)
+        self.assertIn('chinese_gconf_cleanup()', guest)
+        self.assertIn('N00_CHINESE_GCONF_SOURCE_ISOLATED 1', guest)
+        self.assertIn('chinese-cleanup)', bootstrap)
+        self.assertIn("'# N00_CHINESE_SESSION_GCONF'", bootstrap)
+        self.assertIn('rm -f /root/.gconf.path', bootstrap)
+        # The gconfd $(HOME) expansion ignores HOME for this root daemon; the
+        # marked path file under /root is what selects the private source.
+        self.assertIn('xml:readwrite:${chinese_gconf_home}/', guest)
+
+
+class ChineseGConfSessionTests(unittest.TestCase):
+    def test_effective_values_and_persistent_store_fingerprint(self):
+        parsed = CHINESE.parse_gconf_session(gconf_session())
+        self.assertEqual(parsed['values'], CHINESE.GCONF)
+        self.assertFalse(parsed['private_path'])
+        self.assertEqual(parsed['store_files'],
+                         {'/etc/osso-af-init/gconf-dir/meegotouch/i18n/%gconf.xml': 'a' * 32})
+        private = CHINESE.parse_gconf_session(gconf_session(private=True))
+        self.assertTrue(private['private_path'])
+        empty = CHINESE.parse_gconf_session(gconf_session(values={
+            **CHINESE.GCONF, '/meegotouch/i18n/lc_time': ''}))
+        self.assertEqual(empty['values']['/meegotouch/i18n/lc_time'], '')
+
+    def test_missing_duplicate_or_unexpected_session_evidence_fails(self):
+        good = gconf_session()
+        for bad in (b'',
+                    good + b'N00_GCONF_SESSION_END\n',
+                    good + good,
+                    good.replace(b'N00_GCONF_VALUE /meegotouch/i18n/language=zh\n', b''),
+                    good.replace(b'N00_GCONF_VALUE /meegotouch/i18n/language=zh\n',
+                                 b'N00_GCONF_VALUE /meegotouch/i18n/language=zh\n' * 2),
+                    good.replace(b'N00_GCONF_PRIVATE_PATH 0', b'N00_GCONF_PRIVATE_PATH 1\nN00_GCONF_PRIVATE_PATH 0'),
+                    good.replace(b'N00_GCONF_STORE_FILE ' + b'a' * 32,
+                                 b'N00_GCONF_STORE_FILE ' + b'g' * 32),
+                    good.replace(b'N00_GCONF_SESSION_BEGIN\n',
+                                 b'N00_GCONF_SESSION_BEGIN\nextra\n')):
+            with self.subTest(bad=bad[:80]):
+                with self.assertRaises(ValueError):
+                    CHINESE.parse_gconf_session(bad)
+
+
+class ChineseCommandStatusTests(unittest.TestCase):
+    def test_completion_marker_after_failed_wait_is_rejected(self):
+        failed = (b'N00_CHINESE_COMMAND_EXIT_wait-notes_1\n'
+                  b'N00_CHINESE_COMMAND_DONE_wait-notes\n')
+        with self.assertRaises(ValueError):
+            CHINESE.validate_command_status(failed, 'wait-notes')
+        failed_after = (b'N00_CHINESE_COMMAND_DONE_wait-notes\n'
+                        b'N00_CHINESE_COMMAND_EXIT_wait-notes_1\n')
+        with self.assertRaises(ValueError):
+            CHINESE.validate_command_status(failed_after, 'wait-notes')
+
+    def test_exactly_one_zero_status_and_completion_marker(self):
+        good = (b'N00_CHINESE_COMMAND_EXIT_prepare_0\n'
+                b'N00_CHINESE_COMMAND_DONE_prepare\n')
+        self.assertTrue(CHINESE.validate_command_status(good, 'prepare'))
+        for bad in (good.replace(b'EXIT_prepare_0', b'EXIT_prepare_2'),
+                    good + good,
+                    good.replace(b'EXIT_prepare_0', b'EXIT_other_0'),
+                    good.replace(b'DONE_prepare', b'DONE_other'),
+                    good + b'N00_CHINESE_COMMAND_EXIT_prepare_0\n',
+                    b''):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    CHINESE.validate_command_status(bad, 'prepare')
+
+
+class ChineseFinalResultTests(unittest.TestCase):
+    def functional(self):
+        return {'functional_checks_passed': True,
+                'notes': {'saved_text': CHINESE.PINYIN_TEXT},
+                'home_frames': {'content_equal': True}}
+
+    def finalize(self, *, qemu_exit=0, phases=None, host=None, functional=None):
+        return CHINESE.finalize_result(
+            functional if functional is not None else self.functional(),
+            qemu_exit=qemu_exit, phases=phases if phases is not None else phase_exits(),
+            host_data=host_log() if host is None else host,
+            host_validator=SYSTEMUI.validate_host)
+
+    def test_success_requires_clean_exit_phases_and_strict_host_gpu(self):
+        result = self.finalize()
+        self.assertTrue(result['passed'])
+        self.assertTrue(result['host_graphics_clean'])
+        self.assertEqual(result['qemu_exit'], 0)
+        self.assertEqual(result['phase_exits'], {name: 0 for name in CHINESE.PHASES})
+        self.assertEqual(result['host']['faults'], 0)
+        self.assertEqual(result['host']['workers_joined'], True)
+
+    def test_nonzero_exit_keeps_result_failed(self):
+        result = self.finalize(qemu_exit=17)
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['qemu_exit'], 17)
+        self.assertIn('17', result['error'])
+        self.assertTrue(result['host_graphics_clean'])
+
+    def test_failed_or_incomplete_shell_phase_keeps_result_failed(self):
+        result = self.finalize(phases=phase_exits(1))
+        self.assertFalse(result['passed'])
+        self.assertIn('phase', result['error'])
+        incomplete = {name: {'exit': 0} for name in CHINESE.PHASES[:-1]}
+        result = self.finalize(phases=incomplete)
+        self.assertFalse(result['passed'])
+
+    def test_gpu_fault_or_rejection_keeps_result_failed(self):
+        for old, new in ((b'faults=0', b'faults=1'), (b'rejects=0', b'rejects=1')):
+            with self.subTest(new=new):
+                result = self.finalize(host=host_log().replace(old, new))
+                self.assertFalse(result['passed'])
+                self.assertFalse(result['host_graphics_clean'])
+                self.assertIn('host_error', result)
+
+    def test_missing_worker_teardown_keeps_result_failed(self):
+        for data in (host_log().replace(b'N00_GLES disconnect client=0\n', b''),
+                     host_log().replace(b'workers=joined', b'workers=pending'),
+                     host_log().replace(b'N00_GLES disconnect client=2\n', b'')):
+            with self.subTest(data=data[-100:]):
+                result = self.finalize(host=data)
+                self.assertFalse(result['passed'])
+                self.assertFalse(result['host_graphics_clean'])
+                self.assertIn('host_error', result)
+
+    def test_functional_failure_stays_failed_even_with_clean_host(self):
+        result = self.finalize(functional={'functional_checks_passed': False})
+        self.assertFalse(result['passed'])
+        failed = self.functional()
+        failed['functional_checks_passed'] = False
+        result = self.finalize(functional=failed)
+        self.assertFalse(result['passed'])
 
 
 class ChinesePinyinTests(unittest.TestCase):

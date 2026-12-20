@@ -5,8 +5,23 @@
 # GConf is activated on the system bus in PR1.3. Keep the session address for
 # clients that also expect it, but never start the daemon with it: gconfd-2
 # runs as root before a session bus exists in the Android-native boot.
+# Chinese selection lives in a session-private GConf source under /tmp so a
+# persistent user profile never keeps the overrides after the option is off.
+# gconf_load_source_path() expands $(HOME) with g_get_home_dir(), which is
+# /root for this root daemon even when HOME is overridden; the marked
+# /root/.gconf.path below is therefore the effective selection.
+chinese_gconf_home=/tmp/n00-chinese-gconf
+chinese_gconf_marker='# N00_CHINESE_SESSION_GCONF'
+
+chinese_gconf_cleanup() {
+    if [ -f /root/.gconf.path ] &&
+       [ "$(sed -n '1p' /root/.gconf.path 2>/dev/null || true)" = "$chinese_gconf_marker" ]; then
+        rm -f /root/.gconf.path
+    fi
+}
+
 chinese_gconf() {
-    env HOME=/home/user \
+    env HOME="$chinese_gconf_home" \
         DBUS_SYSTEM_BUS_ADDRESS=unix:path=/var/run/dbus/system_bus_socket \
         DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/n00-shell-session-bus \
         /usr/bin/gconftool-2 "$@"
@@ -62,11 +77,23 @@ start_chinese_session() {
     chinese_resource_check
     printf 'N00_CHINESE_RESOURCES_END\n'
 
-    if ! pidof gconfd-2 >/dev/null 2>&1; then
-        env HOME=/home/user \
-            DBUS_SYSTEM_BUS_ADDRESS=unix:path=/var/run/dbus/system_bus_socket \
-            /usr/lib/gconf2/gconfd-2 >/tmp/n00-shell-gconf.log 2>&1 &
+    if [ -e /root/.gconf.path ]; then
+        echo 'unexpected pre-existing /root/.gconf.path' >&2
+        return 1
     fi
+    test -z "$(pidof gconfd-2 2>/dev/null || true)"
+    rm -rf "$chinese_gconf_home"
+    mkdir -p "$chinese_gconf_home/.gconf" "$chinese_gconf_home/.gconfd"
+    chmod 0700 "$chinese_gconf_home" "$chinese_gconf_home/.gconf" "$chinese_gconf_home/.gconfd"
+    printf 'xml:readwrite:%s/.gconf\n' "$chinese_gconf_home" > "$chinese_gconf_home/.gconf.path"
+    {
+        printf '%s\n' "$chinese_gconf_marker"
+        printf 'xml:readwrite:%s/.gconf\n' "$chinese_gconf_home"
+    } > /root/.gconf.path
+    chmod 0600 /root/.gconf.path
+    env HOME="$chinese_gconf_home" \
+        DBUS_SYSTEM_BUS_ADDRESS=unix:path=/var/run/dbus/system_bus_socket \
+        /usr/lib/gconf2/gconfd-2 >/tmp/n00-shell-gconf.log 2>&1 &
     chinese_gconf_ready=0
     for chinese_attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
         if pidof gconfd-2 >/dev/null 2>&1 &&
@@ -102,6 +129,8 @@ start_chinese_session() {
         printf 'N00_CHINESE_SELECTION %s=%s\n' "$chinese_key" "$chinese_value"
     done
     printf 'N00_CHINESE_SETUP_END\n'
+    test -f "$chinese_gconf_home/.gconf/meegotouch/i18n/%gconf.xml"
+    test -f "$chinese_gconf_home/.gconf/meegotouch/inputmethods/onscreen/%gconf.xml"
     test "$(chinese_gconf -g /meegotouch/i18n/language)" = zh
     test "$(chinese_gconf -g /meegotouch/i18n/lc_time)" = zh_CN
     test "$(chinese_gconf -g /meegotouch/inputmethods/onscreen/enabled)" = \
@@ -126,6 +155,14 @@ wait_chinese_notes() {
 
 report_chinese_state() {
     printf '\nN00_CHINESE_STATE_BEGIN\n'
+    if [ -f /root/.gconf.path ] &&
+       [ "$(sed -n '1p' /root/.gconf.path 2>/dev/null || true)" = "$chinese_gconf_marker" ] &&
+       grep -q "^xml:readwrite:${chinese_gconf_home}/\.gconf$" /root/.gconf.path &&
+       [ -f "$chinese_gconf_home/.gconf/meegotouch/i18n/%gconf.xml" ]; then
+        printf 'N00_CHINESE_GCONF_SOURCE_ISOLATED 1\n'
+    else
+        printf 'N00_CHINESE_GCONF_SOURCE_ISOLATED 0\n'
+    fi
     printf 'N00_CHINESE_GCONF_BEGIN\n'
     for chinese_key in /meegotouch/i18n/language /meegotouch/i18n/lc_time \
             /meegotouch/i18n/region /meegotouch/i18n/lc_numeric \

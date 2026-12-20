@@ -530,6 +530,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
         chinese_payloads, metadata = chinese.prepare()
         helper_payloads.update(chinese_payloads)
         chinese_info.update(metadata)
+    pinyin_result = None
     if splash_on:
         checkpoint()
         splash_payloads, metadata = splash.prepare()
@@ -810,6 +811,10 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 serial.sendall(b'export N00_UI_KEYBOARD=1\n')
             if args.chinese:
                 serial.sendall(b'export N00_UI_CHINESE=1\n')
+            if os.environ.get('HARMATTAN_UI_GCONF_REPORT') == '1':
+                serial.sendall(b'export N00_UI_GCONF_REPORT=1\n')
+            if os.environ.get('HARMATTAN_UI_GCONF_SEED') == '1':
+                serial.sendall(b'export N00_UI_GCONF_SEED=1\n')
             if animations_on:
                 serial.sendall(b'export N00_UI_ANIMATIONS=1\n')
                 if args.compositor_fbo_fix:
@@ -1027,8 +1032,16 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     frames = {stage: raw_frame('pinyin-' + stage) for stage in chinese.STAGES}
                     pinyin_result['notes'] = chinese.validate_notes(serial_data, home, frames,
                         expected_ime_pid=service['pid'])
+                    expected_pids = {
+                        'meegotouchhome': home['pids']['meegotouchhome'],
+                        'mcompositor': home['pids']['mcompositor'],
+                        'mthemedaemon': home['pids']['mthemedaemon'],
+                        'sysuid': ui_service['runtime']['pid'],
+                        'meego-im-uiserver': service['pid'],
+                        'notes': pinyin_result['notes']['notes_pid'],
+                    }
                     pinyin_result['state'] = chinese.validate_state(serial_data,
-                        expected_ime_pid=service['pid'], require_notes=True)
+                        expected_pids=expected_pids, require_notes=True)
                     home_frames = guest_clock.compare_home_frames(raw_frame('settled'),
                         raw_frame('pinyin-returned'), systemui_on and clock_on)
                     if not home_frames['content_equal']:
@@ -1038,8 +1051,6 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     if chinese.HOME_SHA and pinyin_result['home_sha256'] != chinese.HOME_SHA:
                         raise ValueError('Chinese Home pixel pin differs')
                     pinyin_result['functional_checks_passed'] = True
-                    pinyin_result['passed'] = True
-                    chinese_info['pinyin_passed'] = True
                     chinese_info['home_sha256'] = pinyin_result['home_sha256']
                 except Exception as error:
                     pinyin_result['error'] = str(error)
@@ -1047,7 +1058,6 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     raise
                 finally:
                     (out / 'chinese-result.json').write_text(json.dumps(pinyin_result, indent=2) + '\n')
-                print('PASS: Chinese session, original fonts and Sogou Pinyin; evidence: ' + str(out), flush=True)
             if args.exercise_keyboard:
                 home = validate_desktop_serial((out/'serial.log').read_bytes(), with_input=True)
                 keyboard_result = {'passed':False, 'scope':'original Notes/Maliit touch input, real saved text and popup repaint; disposable snapshot'}
@@ -1126,6 +1136,10 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 record_span('input_guard.release', release_started)
                 if lock_control:
                     lock_control.enable()
+                gconf_session_info = None
+                if os.environ.get('HARMATTAN_UI_GCONF_REPORT') == '1':
+                    gconf_session_info = chinese.parse_gconf_session(
+                        (out / 'serial.log').read_bytes())
                 ready = {'state': 'ready', 'scope': 'verified original Home startup with real guest input; no app or physical-input acceptance',
                     'command': command, 'qemu_pid': process.pid, 'controller_pid': os.getpid(),
                     'control_socket': control_path, 'rotation': args.rotation,
@@ -1138,6 +1152,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     'clock': clock_info,
                     'input_method': keyboard_info,
                     'chinese': chinese_info,
+                    'gconf_session': gconf_session_info,
                     'audio': audio_output.info if audio_output else {'enabled': False},
                     'media_library': media_info,
                     'call_simulation': call_info,
@@ -1191,6 +1206,12 @@ def run_session(args, command, linux_on, live_bridge, parser):
                         if b'N00_FBO_FINAL_EXIT_0' not in serial_data.replace(b'\r', b'').splitlines():
                             raise ValueError('final compositor FBO report failed')
                         animation_info['fbo_target_runtime'] = animations.validate_fbo_correction(serial_data)
+                    if args.chinese:
+                        serial.sendall(b"sh /tmp/n00-shell-guest.sh chinese-cleanup; printf '\\nN00_CHINESE_CLEANUP_EXIT_%s\\nN00_CHINESE_CLEANUP_DONE\\n' $?\n")
+                        wait_line(b'N00_CHINESE_CLEANUP_DONE')
+                        cleanup_lines = (out / 'serial.log').read_bytes().replace(b'\r', b'').splitlines()
+                        if [line for line in cleanup_lines if line.startswith(b'N00_CHINESE_CLEANUP_EXIT_')] != [b'N00_CHINESE_CLEANUP_EXIT_0']:
+                            raise ValueError('Chinese GConf session path cleanup failed')
                     if profile_session:
                         storage.sync_guest(serial, process, log, display)
                         profile_synced = True
@@ -1324,6 +1345,17 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 "idle_profile": os.environ.get('HARMATTAN_UI_IDLE_PROFILE', 'unspecified'),
                 "total_wall_seconds": round(time.monotonic() - started, 3)}
             (out / "diagnostic.json").write_text(json.dumps(result, indent=2) + "\n")
+            if pinyin_result is not None:
+                pinyin_result = chinese.finalize_result(
+                    pinyin_result, qemu_exit=process.returncode, phases=phases,
+                    host_data=host, host_validator=host_validator)
+                chinese_info['pinyin_passed'] = bool(pinyin_result['passed'])
+                (out / 'chinese-result.json').write_text(json.dumps(pinyin_result, indent=2) + '\n')
+                (out / "diagnostic.json").write_text(json.dumps(result, indent=2) + "\n")
+                if pinyin_result['passed']:
+                    print('PASS: Chinese session, original fonts and Sogou Pinyin; evidence: ' + str(out), flush=True)
+                else:
+                    raise SystemExit(2)
             if args.exercise_orientation:
                 pose_result = {**result, 'scope': 'original Calendar follows virtual pose and returns Home; not full sensor or application acceptance',
                                'pose_checks_passed': False, 'frame_checks_passed': False,

@@ -17,6 +17,7 @@ The guest enables the same PR1.3 language settings as harmattan-native's `WITH_C
 - GConf `/meegotouch/i18n/language` is `zh`; `lc_time`, `region`, `lc_numeric`, `lc_monetary` and `lc_collate` are `zh_CN`, with a 24-hour clock.
 - `/meegotouch/inputmethods/onscreen/enabled` is the native two-entry list `[libmeego-keyboard.so,en_gb.xml,libmeego-keyboard.so,zh_cn_pinyin.xml]`. The English layout stays first; the Pinyin layout is reached by the original horizontal swipe across the keyboard.
 - The original UI processes and Notes inherit `LANG=zh_CN` and `LC_ALL=zh_CN` through the guest's `su user` environment. `gconfd-2` is started on the system bus, matching PR1.3 and harmattan-native, before the theme service starts.
+- The GConf selection is not written into the profile's saved store. `gconfd-2` uses a session-private source under `/tmp/n00-chinese-gconf`, selected by a marked `/root/.gconf.path` entry (the daemon's `$(HOME)` expansion resolves through the passwd home directory, `/root`, regardless of an overridden `HOME`). The marker is removed by `chinese-cleanup` on clean exit, and a stale marker from an interrupted run is removed during the next bootstrap. Any GConf preference changes made while Chinese mode is on are therefore session-private and discarded at exit.
 - The existing PR1.3 fonts and catalogs are used unchanged: `MHei18030C5.ttf`, `libmeegosogou.so`, sixteen `*_zh.qm` catalogs and `zh_cn_pinyin.xml`. The original `zh_CN` locale entry is present in the locale archive; Fontconfig's zh fallback list includes the MHei family. The default `sans-serif` match remains Nokia Pure Text; QEMU does not replace the font stack.
 
 Nineteen resource digests are pinned. The first six are the exact files locked by harmattan-native's Chinese resource table; the rest are the additional UI catalogs and the original Pinyin layout needed by this path.
@@ -39,12 +40,26 @@ sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic
 
 It creates an ignored run directory (for example `extracted/qemu-arm64-port/run.XXXXXX/`) with `ui/chinese-result.json`, `ui/chinese-frames.json`, `ui/serial.log` and the `ui/pinyin-*.png` captures. A passing run prints `PASS: Chinese session, original fonts and Sogou Pinyin`. Two consecutive recorded runs on this host took 81 and 83 seconds including boot and the full Notes workflow.
 
+Every guest command in the Pinyin probe prints a separate exit-status marker before its completion marker; a nonzero status or a missing/duplicated marker stops the probe. `chinese-result.json` is finalized only after QEMU exits: `passed` requires a zero exit code, all six guest shell phases at zero, clean strict System UI host graphics (`faults=0`, `rejects=0`, `workers=joined`) and the functional checks. A nonzero exit, a failed phase, or GPU faults/rejections/missing worker teardown leaves `passed=false` with an `error`.
+
+The persistent-profile behaviour has its own on → off regression:
+
+```sh
+sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic
+```
+
+This runs the normal interactive launcher three times on one private profile: a baseline run that seeds previous preferences (`language=en` and the keyboard list `[libmeego-keyboard.so,en_gb.xml,libmeego-keyboard.so,ru.xml]`), a Chinese-on run, and a Chinese-off run. It writes `chinese-profile/chinese-profile-result.json` plus the three `*-home.png` captures under the run root. A passing run prints `PASS: Chinese on -> off restores previous language, keyboard layouts and English Home.` It requires a Cocoa-capable host because persistent profiles are an interactive lifecycle feature.
+
 ## What the bounded diagnostic proves
 
 | Area | Check |
 | --- | --- |
 | Resource identity | SHA-256 of all nineteen original files matches the pinned manifest; missing or replaced files fail in the guest and in the host validator. |
 | Locale and GConf | Exact GConf values read back after setup; `LANG` and `LC_ALL` are `zh_CN` in `/proc/<pid>/environ` for `meegotouchhome`, `mcompositor`, `mthemedaemon`, `sysuid`, `meego-im-uiserver` and `notes`; the locale archive lists `zh_CN`; the `locale` command succeeds without a missing-locale warning. |
+| GConf isolation | The session reports its private GConf path and the persistent language/layout store files; the `--chinese-profile-diagnostic` run proves a previous `en` + `en_gb/ru` preference, Chinese on, and Chinese off restore the previous effective values without changing the persistent language/layout files. |
+| Process identity | Environment rows are matched by exact PID to processes already verified by the shell report (`meegotouchhome`, `mcompositor`, `mthemedaemon`), the System UI owner (`sysuid`), the original Maliit owner and Notes. An unrelated process of the same name, a duplicate row or an extra row fails. |
+| Guest command status | Every guest command emits a distinct nonzero/zero exit record and a completion marker. A completion marker that arrives after a failed wait is rejected. |
+| Final verdict | PASS is printed only after QMP quit, QEMU exit status 0, all six shell phases at zero and the strict System UI host GPU validation (`faults=0`, `rejects=0`, `workers=joined`). Functional success alone no longer sets `passed`. |
 | Original font | Fontconfig's zh list contains `MHeiGB18030C-Medium`; the font file digest is pinned. |
 | Sogou engine | The original `meego-im-uiserver` process has `/usr/lib/meego-imengines/drivers/words/libmeegosogou.so` mapped. Its PID, UID, executable and keyboard plugin identities are re-checked by the existing Maliit validator. |
 | Chinese Home and Notes | Pinned pixel regions of the 480×864 surface show the Chinese Home labels, the Notes title **备忘** and the empty-state text **增加第一条备忘**. |
@@ -61,15 +76,16 @@ The validator pins saved pixel regions rather than a whole-frame hash. The statu
 - Validated applications are Home, Notes and the original System UI/Maliit. The other PR1.3 Chinese catalogs are installed and digest-checked, but their application paths are not replayed here.
 - Only the original English and Simplified Chinese Pinyin on-screen layouts are covered. Traditional Chinese, handwriting, other languages and physical hardware keyboards are not.
 - Input is the existing QMP synthetic-touch route through the emulated MXT device, Xorg and mtev into Maliit. No physical touch, host IME integration, latency or FPS claim is made.
-- The bounded diagnostic uses a disposable snapshot. Persistent profiles, Cocoa interactive use, the Linux offscreen path and resuming a Chinese session across boots are not separately accepted.
+- The bounded Pinyin diagnostic uses a disposable snapshot. The separate `--chinese-profile-diagnostic` covers GConf isolation and previous language/layout/Home restoration in one persistent profile; it does not cover persistent Notes/files, unlocking a Chinese session across boots, Linux paths or manual Cocoa interaction.
 - No QEMU or DGLES source changes were needed for this stage; the validated executable is the existing Cocoa-interaction build used for the surrounding regression.
 
 ## Implementation
 
-- [chinese-guest.sh](../scripts/harmattan-qemu/chinese-guest.sh): guest-side resource check, GConf selection, locale report, font/engine evidence and Sogou map report.
-- [arm64-chinese.py](../scripts/harmattan-qemu/arm64-chinese.py): host-side resource pins, state validator, Pinyin/Notes workflow, pixel pins and frame description.
-- [diagnose-shell-guest.sh](../scripts/harmattan-qemu/diagnose-shell-guest.sh) and [diagnose-arm64-shell.py](../scripts/harmattan-qemu/diagnose-arm64-shell.py): `N00_UI_CHINESE` setup plus `--chinese` / `--exercise-pinyin` and the `chinese-state` evidence checkpoint.
-- [run-arm64-ui.sh](../scripts/harmattan-qemu/run-arm64-ui.sh): `HARMATTAN_UI_CHINESE` and `--chinese-headless-diagnostic`.
-- [test_arm64_chinese.py](../scripts/harmattan-qemu/tests/test_arm64_chinese.py): synthetic negative tests for language, resources, locale, fonts, process environment, Sogou ownership, saved text and pixel pins.
+- [chinese-guest.sh](../scripts/harmattan-qemu/chinese-guest.sh): guest-side private GConf source and cleanup, resource check, locale report, font/engine evidence and Sogou map report.
+- [arm64-chinese.py](../scripts/harmattan-qemu/arm64-chinese.py): host-side resource pins, GConf/state/PID/command-status validators, post-exit result finalization, Pinyin/Notes workflow, pixel pins and frame description.
+- [diagnose-shell-guest.sh](../scripts/harmattan-qemu/diagnose-shell-guest.sh) and [diagnose-arm64-shell.py](../scripts/harmattan-qemu/diagnose-arm64-shell.py): `N00_UI_CHINESE`, GConf session reporting/seeding, `chinese-cleanup`, `--chinese` / `--exercise-pinyin`, the `chinese-state` evidence checkpoint and deferred Pinyin PASS.
+- [run-arm64-ui.sh](../scripts/harmattan-qemu/run-arm64-ui.sh): `HARMATTAN_UI_CHINESE`, `--chinese-headless-diagnostic` and `--chinese-profile-diagnostic`.
+- [smoke-arm64-chinese-profile.py](../scripts/harmattan-qemu/smoke-arm64-chinese-profile.py): three-boot persistent-profile on → off regression for previous language/layout preservation and GConf isolation.
+- [test_arm64_chinese.py](../scripts/harmattan-qemu/tests/test_arm64_chinese.py): synthetic tests for language, resources, locale, fonts, exact process PIDs, Sogou ownership, saved text, pixel pins, private GConf isolation, guest command status and deferred final verdict.
 
 See [chinese-validation.json](chinese-validation.json) for the recorded host, source hashes, commands, test counts, guest run results and untested scope.

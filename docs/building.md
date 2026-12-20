@@ -144,6 +144,7 @@ For the opt-in [Simplified Chinese session](chinese.md), set `HARMATTAN_UI_CHINE
 ```sh
 HARMATTAN_UI_CHINESE=on sh scripts/harmattan-qemu/run-arm64-ui.sh
 sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic
+sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic
 ```
 
 Fresh Cocoa interaction builds support [two-finger horizontal and vertical scrolling](trackpad.md), with gesture recognition and inertia retained in the guest.

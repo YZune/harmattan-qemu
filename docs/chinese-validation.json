@@ -1,7 +1,7 @@
 {
   "date": "2026-12-20",
   "base_commit": "b9a2aa33c665e4fc5faecea94f6943a8e4a61769",
-  "scope": "First Chinese-input stage: PR1.3 Simplified Chinese locale, original MHei font and Sogou Pinyin in the existing 480x864 QEMU guest path, with host validators and a bounded original Notes/Maliit workflow. No QEMU or DGLES source changed; later launch-service, splash, 480x854 and service work is out of scope.",
+  "scope": "First Chinese-input stage: PR1.3 Simplified Chinese locale, original MHei font and Sogou Pinyin in the existing 480x864 QEMU guest path, with host validators, a bounded original Notes/Maliit workflow and a persistent-profile on/off regression. No QEMU or DGLES source changed; later launch-service, splash, 480x854 and service work is out of scope. This record includes the PR review fixes: session-private GConf, post-exit final PASS validation, guest command exit checks and exact process PID matching.",
   "host": {
     "os": "macOS 27.2.1 (26B131)",
     "architecture": "arm64",
@@ -10,12 +10,13 @@
     "compiler": "Apple clang 21.0.0 (clang-2100.4.1.1)"
   },
   "source_sha256": {
-    "scripts/harmattan-qemu/chinese-guest.sh": "dff0d3e551a680320930410aa8457c489d19c14b6fb04ce8da80839e5d3a0188",
-    "scripts/harmattan-qemu/arm64-chinese.py": "7b66823a1fd58a8e754e4c65d8035f483e86c77b3c083bc357d83a9d4fa0c70d",
-    "scripts/harmattan-qemu/diagnose-shell-guest.sh": "3cd4aafdf1a73749531efeaf65341f452b0ce50c90ec7e8f809e3148916d3873",
-    "scripts/harmattan-qemu/diagnose-arm64-shell.py": "c8d2498d670c4925866b653bcb7d9a26fd15d50529fdd790bdb03110b496c9e5",
-    "scripts/harmattan-qemu/run-arm64-ui.sh": "e6b57e50d7b0103fe5a1582a1645ad1c0fe5d38876225dfb953ee5ef6377d574",
-    "scripts/harmattan-qemu/tests/test_arm64_chinese.py": "7472f72999b6a5c96cc83571f1b33390f49be258446b03fbd5182d625764eb54",
+    "scripts/harmattan-qemu/chinese-guest.sh": "cf859b207e93610d91209fc8b26730f2459c45b20556e52d3380f6e30fd85f71",
+    "scripts/harmattan-qemu/arm64-chinese.py": "ba6611dbaacd342b4e205e070ddb4a029eb53938cb83851be61e8808c7495119",
+    "scripts/harmattan-qemu/diagnose-shell-guest.sh": "b26ec83ceeed42851daa7ded35ec1d4b7365fa333f8d6b4f1270d923737c4828",
+    "scripts/harmattan-qemu/diagnose-arm64-shell.py": "9e4c5544347885dad06c896dffd716af5d852aa5ac6f8e8d46272ade68c499df",
+    "scripts/harmattan-qemu/run-arm64-ui.sh": "331d48cb1e28ac8e8e982182ce8c8ed83f0bb03bb24e539b712ceef1b93316b3",
+    "scripts/harmattan-qemu/smoke-arm64-chinese-profile.py": "c8f14ad8f95862eba50102f62d1600f2494ae5a0643118ee5e29263b807b6a72",
+    "scripts/harmattan-qemu/tests/test_arm64_chinese.py": "d7d2faa6734e4444dc878b4c528eaf50d85f0461ccb31f4d71bbd331df998fd1",
     "scripts/check-public-tree.py": "65c4f970f04f8305bfcd918b240749aa869970efb66be8e1d08ec85d2e95de2d"
   },
   "guest": {
@@ -44,18 +45,18 @@
       "status": "PASS",
       "command": "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
       "environment": "Python 3.12.16 with Pillow 13.0.0 available; PATH excludes the ARM cross compiler so host clang/framework probes resolve.",
-      "tests_run": 575,
+      "tests_run": 588,
       "skipped": 6,
       "failures": 0,
       "errors": 0,
-      "new_chinese_validator_tests": 12,
-      "scope": "Includes 12 new Chinese tests: GConf language/layout, locale and process environment, 19 resource digests, font fallback, Sogou PID ownership, saved UTF-8 text, stage identity and pixel pins. The six skips are Linux/Godot platform-gated tests."
+      "new_chinese_validator_tests": 25,
+      "scope": "Includes 25 Chinese tests: GConf language/layout, locale and process environment with exact PIDs, 19 resource digests, font fallback, Sogou PID ownership, saved UTF-8 text, stage identity and pixel pins, private GConf source hygiene, guest command nonzero/duplicate status rejection, and post-exit final verdict with nonzero exit / GPU fault / rejection / missing worker teardown negatives. The six skips are Linux/Godot platform-gated tests."
     },
     "chinese_headless_diagnostic": {
       "status": "PASS",
       "command": "HARMATTAN_UI_CHINESE=on sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic",
-      "run": "run.QN5s1k/ui",
-      "total_wall_seconds": 80.529,
+      "run": "run.xjrZub/ui",
+      "total_wall_seconds": 77.569,
       "phases": {
         "bootstrap": 0,
         "theme": 0,
@@ -80,33 +81,33 @@
       ],
       "processes": {
         "meegotouchhome": [
-          333
+          337
         ],
         "mcompositor": [
-          277
+          281
         ],
         "mthemedaemon": [
-          249
+          254
         ],
         "sysuid": [
-          287
+          292
         ],
         "meego-im-uiserver": [
-          405
+          407
         ],
         "notes": [
-          637
+          639
         ]
       },
       "resources_verified": 19,
       "fontconfig": "MHeiGB18030C-Medium listed for :lang=zh; default sans-serif remains Nokia Pure Text",
       "sogou": {
         "mapped": true,
-        "ime_pid": 405,
+        "ime_pid": 407,
         "library": "/usr/lib/meego-imengines/drivers/words/libmeegosogou.so"
       },
       "notes": {
-        "pid": 637,
+        "pid": 639,
         "same_instance": true,
         "saved_text": "你好",
         "saved_utf8_hex": "E4BDA0E5A5BD",
@@ -125,7 +126,7 @@
       "home_sha256": "6aa6415ec01fd25b4e5785448cd963a2dd9234a336b3e8a0780a27518bf0f1dc",
       "home_frames": {
         "content_equal": true,
-        "statusbar_changed_pixels": 468,
+        "statusbar_changed_pixels": 399,
         "statusbar_dynamic": true,
         "statusbar_region": "left 72 pixels of native 864x480 Home"
       },
@@ -151,22 +152,63 @@
         "ui/pinyin-returned.png",
         "ui/serial.log"
       ],
-      "scope": "QMP touch -> original MXT/Xorg/mtev/Maliit -> original Sogou candidates -> real Notes save. Pixel pins are QEMU 480x864 references, not 6T timing or FPS.",
-      "repeat": {
-        "status": "PASS",
-        "run": "run.WZzIaB/ui",
-        "total_wall_seconds": 83.079,
-        "ime_pid": 409,
-        "notes_pid": 644,
-        "pixel_pins_identical": true
+      "scope": "QMP touch -> original MXT/Xorg/mtev/Maliit -> original Sogou candidates -> real Notes save. PASS is emitted only after QMP quit, exit 0, six zero shell phases and the strict System UI host GPU check; every guest command has its own exit status and completion marker. Pixel pins are QEMU 480x864 references, not 6T timing or FPS.",
+      "accepted_runs": 3,
+      "service": {
+        "reports": 11,
+        "same_instance": true,
+        "pid": 407
       },
-      "accepted_runs": 2
+      "gconf_source_isolated": true,
+      "guest_command_statuses": {
+        "prepare": "0",
+        "wait-notes": "0",
+        "inspect-notes": "0",
+        "inspect-layout_en": "0",
+        "inspect-layout_zh": "0",
+        "inspect-candidates": "0",
+        "inspect-committed": "0",
+        "inspect-saved": "0",
+        "inspect-returned": "0",
+        "state": "0"
+      },
+      "final_verdict": {
+        "passed": true,
+        "qemu_exit": 0,
+        "phase_exits": {
+          "bootstrap": 0,
+          "theme": 0,
+          "compositor": 0,
+          "home": 0,
+          "settled": 0,
+          "final": 0
+        },
+        "host_graphics_clean": true,
+        "host": {
+          "clean": true,
+          "faults": 0,
+          "rejects": 0,
+          "workers_joined": true,
+          "gpu_contexts": 3
+        }
+      },
+      "review_fix_verified_in_run": true,
+      "prior_recorded_runs": [
+        {
+          "run": "run.QN5s1k/ui",
+          "total_wall_seconds": 80.529
+        },
+        {
+          "run": "run.WZzIaB/ui",
+          "total_wall_seconds": 83.079
+        }
+      ]
     },
     "chinese_interactive_readiness": {
       "status": "PASS",
       "command": "HARMATTAN_UI_CHINESE=on HARMATTAN_UI_LOCKSCREEN=off sh scripts/harmattan-qemu/run-arm64-ui.sh --startup-headless-diagnostic",
-      "run": "run.6HAEB8/ui",
-      "startup_wall_seconds": 29.498,
+      "run": "run.QHEjJf/ui",
+      "startup_wall_seconds": 27.372,
       "phases": {
         "bootstrap": 0,
         "theme": 0,
@@ -176,12 +218,13 @@
         "final": 0
       },
       "input_method": {
-        "pid": 413,
+        "pid": 415,
         "reports": 4
       },
       "chinese_enabled": true,
       "home_sha256_matches": true,
-      "scope": "Bounded interactive/readiness branch with --chinese (no Cocoa window and no Pinyin probe); reached the same Chinese Home pixel pin."
+      "scope": "Bounded interactive/readiness branch with --chinese (no Cocoa window and no Pinyin probe); reached the same Chinese Home pixel pin.",
+      "home_sha256": "6aa6415ec01fd25b4e5785448cd963a2dd9234a336b3e8a0780a27518bf0f1dc"
     },
     "source_checks": {
       "status": "PASS",
@@ -191,7 +234,7 @@
         "git diff --check",
         "python3 scripts/check-public-tree.py"
       ],
-      "publication_files_checked": 410,
+      "publication_files_checked": 411,
       "publication_errors": 0
     },
     "clean_build": {
@@ -201,13 +244,72 @@
     "english_startup_regression": {
       "status": "PASS",
       "command": "HARMATTAN_UI_LOCKSCREEN=off sh scripts/harmattan-qemu/run-arm64-ui.sh --startup-headless-diagnostic",
-      "run": "run.y8P6ux/ui",
-      "scope": "Default English session through the unchanged readiness branch with the new optional Chinese paths disabled; confirms the opt-in change did not disturb baseline startup."
+      "run": "run.qL5iKx/ui",
+      "scope": "Default English session through the unchanged readiness branch with Chinese paths disabled; post-review code confirms baseline startup and the English Home pin.",
+      "chinese_enabled": false,
+      "home_sha256": "a9d02684ddfb124fd0b34f96c648462686f5cbebbf4f0fa61f4b2f2fd91b9298"
+    },
+    "chinese_profile_diagnostic": {
+      "status": "PASS",
+      "command": "sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic",
+      "run": "run.iSIrPT/chinese-profile",
+      "outputs": [
+        "chinese-profile-result.json",
+        "baseline-home.png",
+        "chinese-on-home.png",
+        "chinese-off-home.png",
+        "baseline-launcher.log",
+        "chinese-on-launcher.log",
+        "chinese-off-launcher.log"
+      ],
+      "runs": [
+        {
+          "stage": "baseline",
+          "run": "run.uWg7oM",
+          "chinese_enabled": false,
+          "private_gconf": false,
+          "home_sha256": "a9d02684ddfb124fd0b34f96c648462686f5cbebbf4f0fa61f4b2f2fd91b9298"
+        },
+        {
+          "stage": "chinese-on",
+          "run": "run.8Fl6xM",
+          "chinese_enabled": true,
+          "private_gconf": true,
+          "home_sha256": "6aa6415ec01fd25b4e5785448cd963a2dd9234a336b3e8a0780a27518bf0f1dc"
+        },
+        {
+          "stage": "chinese-off",
+          "run": "run.moazil",
+          "chinese_enabled": false,
+          "private_gconf": false,
+          "home_sha256": "a9d02684ddfb124fd0b34f96c648462686f5cbebbf4f0fa61f4b2f2fd91b9298"
+        }
+      ],
+      "previous_preferences_seeded": {
+        "/meegotouch/i18n/language": "en",
+        "/meegotouch/inputmethods/onscreen/enabled": "[libmeego-keyboard.so,en_gb.xml,libmeego-keyboard.so,ru.xml]"
+      },
+      "checks": {
+        "baseline_previous_language_and_layouts_applied": true,
+        "chinese_session_uses_private_gconf_and_chinese_pin": true,
+        "chinese_session_leaves_all_13_persistent_gconf_files_unchanged": true,
+        "chinese_off_restores_exact_baseline_gconf_values": true,
+        "chinese_off_preserves_persistent_language_layout_files": true,
+        "chinese_off_restores_english_home_pin": true,
+        "all_three_runs_clean_storage_shutdown_exit_zero": true
+      },
+      "unrelated_store_changes_on_off_run": [
+        "/etc/osso-af-init/gconf-dir/desktop/meego/switcher/%gconf.xml",
+        "/etc/osso-af-init/gconf-dir/system/osso/location/settings/%gconf.xml"
+      ],
+      "unrelated_store_note": "The off run updates two unrelated desktop GConf entries as part of normal UI startup; the persistent i18n and on-screen keyboard store files and all eight effective session values are unchanged.",
+      "scope": "Three real interactive-launcher profile boots on one private profile: baseline seeds prior en + en_gb/ru preferences, Chinese-on shows the Chinese Home pin and private GConf, Chinese-off restores prior language/layout values and English Home. It is not a manual Cocoa UI interaction or Linux persistence test."
     }
   },
   "not_tested": [
-    "Cocoa interactive window with the Chinese session (only the bounded interactive readiness branch and the headless Pinyin diagnostic were run).",
-    "Persistent profiles across boots, Linux offscreen/Godot paths and fresh clean QEMU/DGLES builds.",
+    "Manual Cocoa window interaction with the Chinese session (the profile regression uses the real interactive launcher and clean shutdown via storage-shutdown.request, but no pointer/UI interaction).",
+    "Persistent application data/Notes/files or resuming a Chinese session across boots; the profile regression covers only GConf previous language/layout preservation and English Home restoration.",
+    "Linux offscreen/Godot paths and fresh clean QEMU/DGLES builds.",
     "Chinese UI behavior of applications other than Home, Notes and the original System UI/Maliit.",
     "Traditional Chinese, handwriting, other keyboard languages, physical keyboards and host IME integration.",
     "applauncherd/boosters, splash and animation handoff, 480x854 canvas, multi-touch task switching, MCE/DSME/contacts/SmartSearch, sensors and shared GLES work.",
@@ -215,12 +317,40 @@
   ],
   "commands": [
     "HARMATTAN_UI_CHINESE=on sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic",
+    "sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic",
     "HARMATTAN_UI_CHINESE=on HARMATTAN_UI_LOCKSCREEN=off sh scripts/harmattan-qemu/run-arm64-ui.sh --startup-headless-diagnostic",
+    "HARMATTAN_UI_LOCKSCREEN=off sh scripts/harmattan-qemu/run-arm64-ui.sh --startup-headless-diagnostic",
     "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
     "python3 scripts/check-public-tree.py"
   ],
   "screenshots": {
     "docs/screenshots/chinese-home.png": "1a7aa9c6cbc14312005d08f5e3093d1deb1ec3e134c77147905457d609080723",
     "docs/screenshots/chinese-pinyin.png": "eed36c10796f6fbfaecec4d3bb2ad4f8cbdc40836430da2bac0b5798e6c625f2"
-  }
+  },
+  "review_fixes": [
+    {
+      "id": "GConf isolation",
+      "severity": "P1",
+      "fix": "Chinese GConf overrides live in /tmp/n00-chinese-gconf, selected through a marked /root/.gconf.path entry (the daemon expands $(HOME) via /root). chinese-cleanup removes the marker on clean exit and bootstrap removes a stale marker. Session GConf changes are session-private; persistent store is untouched.",
+      "regression": "--chinese-profile-diagnostic on one profile (baseline en + [en_gb,ru] -> Chinese on -> off) plus ChineseGuestScriptTests and ChineseGConfSessionTests."
+    },
+    {
+      "id": "Deferred PASS",
+      "severity": "P1",
+      "fix": "Functional checks no longer set passed=True or print PASS. chinese.finalize_result runs after QMP quit and requires exit 0, six zero shell phases, strict System UI host graphics clean (faults=0, rejects=0, workers=joined) and functional success; it rewrites chinese-result.json and diagnostic.json.",
+      "regression": "ChineseFinalResultTests: nonzero exit 17, failed/incomplete phases, GPU fault, rejection, missing worker disconnect, workers=pending and functional failure."
+    },
+    {
+      "id": "Guest command exit status",
+      "severity": "P2",
+      "fix": "Every probe command emits N00_CHINESE_COMMAND_EXIT_<tag>_<status> before N00_CHINESE_COMMAND_DONE_<tag>; validate_command_status requires exactly one zero status and one completion marker before advancing.",
+      "regression": "ChineseCommandStatusTests.test_completion_marker_after_failed_wait_is_rejected and unique/duplicate/garbage status cases."
+    },
+    {
+      "id": "Exact process PID matching",
+      "severity": "P2",
+      "fix": "validate_state now requires expected_pids from already-verified shell/System UI/Maliit/Notes evidence, one environment row per expected PID, no extras/duplicates, and the Sogou mapping PID must equal the verified IME.",
+      "regression": "ChineseStateTests.test_environment_rows_match_verified_process_pids changes only an environment PID (including ime/notes) and requires failure; duplicate/missing/extra rows and duplicate PIDs fail."
+    }
+  ]
 }

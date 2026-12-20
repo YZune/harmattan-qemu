@@ -144,6 +144,7 @@ sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-diagnostic
 ```sh
 HARMATTAN_UI_CHINESE=on sh scripts/harmattan-qemu/run-arm64-ui.sh
 sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic
+sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic
 ```
 
 全新 Cocoa 交互构建支持[双指横向和纵向滚动](trackpad.zh-CN.md)，手势识别与惯性仍由 guest 处理。
