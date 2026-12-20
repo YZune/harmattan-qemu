@@ -162,12 +162,15 @@ What the current evidence shows about that blocker:
   same holds for the MApplication `launch` call that Calculator used to hit;
   the Calculator resume path now avoids that call through the original
   single-instance option;
-- with `QDBUS_DEBUG=1` the boosted Notes log (`/tmp/n00-shell-launcher.log`)
-  shows the MInputContext address query at startup: `Properties.Get` on
-  `org.maliit.server` `/org/maliit/server/address` succeeds and returns the
-  same `unix:abstract=/tmp/maliit-server/dbus-...` address that
-  `meego-im-uiserver` advertises. The process also has a connected socket to
-  that private bus;
+- the M-input context is created during **M booster prewarm**, before the Notes
+  icon tap: with `QDBUS_DEBUG=1` the launcher log already shows the
+  `Properties.Get` on `org.maliit.server` `/org/maliit/server/address`
+  succeeding before the tap, and `/proc/<booster-m>/maps` already contains
+  `libminputcontext.so` while `QT_IM_MODULE=MInputContext` is in its
+  environment. After the tap `pidof notes` is the same PID as `booster-m`: the
+  booster process itself becomes the application, so it carries that
+  prewarmed input context. The booster is also connected to the advertised
+  Maliit private bus;
 - the Maliit server log is byte-identical before and after the editor tap: the
   keyboard styles and MIm* widgets are already built when the IME starts. After
   the tap the IME log gains no line, the keyboard window (`00a00002`) stays

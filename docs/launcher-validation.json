@@ -170,7 +170,7 @@
     "original_keyboard_window": "00a00002 map=0",
     "original_session_bus_name_owner": "com.nokia.notes -> Notes PID (GetConnectionUnixProcessID)",
     "original_introspect_to_notes": "NoReply (direct mode replies)",
-    "original_maliit_address_query": "Properties.Get org.maliit.server /org/maliit/server/address -> MethodReturn at app startup (QDBUS_DEBUG=1 log in /tmp/n00-shell-launcher.log)",
+    "original_maliit_address_query": "Properties.Get org.maliit.server /org/maliit/server/address -> MethodReturn during M booster prewarm, before the Notes icon tap (QDBUS_DEBUG=1 log in /tmp/n00-shell-launcher.log)",
     "original_maliit_private_bus_socket": "/proc/net/unix: Notes socket inode paired with @/tmp/maliit-server/dbus-... listener",
     "ime_log_before_after_editor_tap": "40463 -> 40463 bytes (no new line after tap)",
     "show_interval_motion_frames": "no keyboard-bearing frame; final frame is the editor without keyboard",
@@ -183,13 +183,21 @@
      "/tmp/hq-exp38",
      "/tmp/hq-exp40",
      "/tmp/hq-exp41c",
-     "/tmp/hq-exp42"
+     "/tmp/hq-exp42",
+     "/tmp/hq-exp44",
+     "/tmp/hq-exp45"
     ],
     "negative_experiments": [
      "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
      "Removing QT_IM_MODULE=MInputContext from the applauncherd environment did not fix the Calculator reopen (run.ty5BK8). Reverted."
     ],
-    "outbound_libdbus_probe": "Probe-only LD_PRELOAD interposer on dbus_connection_send* in the app: /tmp/n00-dbus-probe.log had 44 method calls at startup (contextkit subscriptions, RequestName com.nokia.notes, get_wall_clock_info, Maliit address Get) and no outbound call after the editor tap. The boosted process does not reach the client-side showInputMethod call."
+    "outbound_libdbus_probe": "Probe-only LD_PRELOAD interposer on dbus_connection_send* in the app: /tmp/n00-dbus-probe.log had 44 method calls after the app load (contextkit subscriptions, RequestName com.nokia.notes, get_wall_clock_info, ...) and the same 44 after the editor tap - no new outbound call. The boosted process does not reach the client-side showInputMethod call.",
+    "booster_prewarm_input_context": {
+     "booster_m_maps": "/proc/<booster-m>/maps has 3 libminputcontext.so entries and QT_IM_MODULE is in its environ",
+     "booster_m_threads": "3 tasks before launch; 4 after Notes is loaded",
+     "app_is_booster": "after the Notes icon tap pidof notes == pidof booster-m (same PID, e.g. 376): the booster process itself becomes the app in place, carrying the prewarmed QInputContext",
+     "probe": "/tmp/hq-exp44 (run probe.3k_6qg7w)"
+    }
    }
   },
   "chinese_notes_launcher": {

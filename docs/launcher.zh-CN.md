@@ -140,11 +140,12 @@ Calculator、Keyboard Notes、Chinese Notes 观察一同上报，并在旧检查
   `NoReply` 超时；direct 模式的实例会应答。Calculator 之前遇到的 MApplication
   `launch` 调用也一样；Calculator 恢复路径现已通过原版 single-instance 选项绕开
   该调用；
-- 打开 `QDBUS_DEBUG=1` 后，boosted Notes 的日志（`/tmp/n00-shell-launcher.log`）
-  显示 MInputContext 在启动时查询地址：对 `org.maliit.server`
-  `/org/maliit/server/address` 的 `Properties.Get` 成功，返回与
-  `meego-im-uiserver` 公告一致的 `unix:abstract=/tmp/maliit-server/dbus-...`
-  地址；该进程也持有到这条私有总线的已连接 socket；
+- 输入上下文在 **M booster 预热**阶段（点击 Notes 图标之前）就已创建：打开
+  `QDBUS_DEBUG=1` 后，启动器日志在点击前就已出现对 `org.maliit.server`
+  `/org/maliit/server/address` 的 `Properties.Get` 成功；`/proc/<booster-m>/maps`
+  已包含 `libminputcontext.so`，其环境中也有 `QT_IM_MODULE=MInputContext`。
+  点击后 `pidof notes` 与 `booster-m` 的 PID 相同：booster 进程本身就地变成应用，
+  因此带着这个预热的输入上下文。该 booster 也已连接到公告的 Maliit 私有总线；
 - Maliit 服务日志在点击编辑区前后逐字节相同：键盘样式与 MIm* 控件在 IME 启动时就
   已建好。点击后 IME 日志没有新行，键盘窗口（`00a00002`）保持 `map=0`，show 区间
   内录下的运动帧也没有任何一帧包含键盘（同一探针在 direct 路径会映射 `00c00002`）；
