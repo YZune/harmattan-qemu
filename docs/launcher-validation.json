@@ -215,7 +215,14 @@
      "run.JlRfG3",
      "run.KXb7dF",
      "run.PT6XRE",
-     "run.i5Bqeu"
+     "run.i5Bqeu",
+     "run.KaV9tG",
+     "run.uY3tE8",
+     "run.WF4W1A",
+     "run.CpE3AO",
+     "run.7Jky6x",
+     "run.lef9C3",
+     "run.MhBdVO"
     ],
     "negative_experiments": [
      "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
@@ -236,7 +243,8 @@
     "root_cause": "With the QEMU -graphicssystem raster Exec argument, MComponentCachePrivate::canUseCachedApp() returned false and replaced the prewarmed MApplication after the M booster hand-over. Probe runs with timestamps showed a second MInputContext constructed in that window: its QDBus address lookup (Get org.maliit.server /org/maliit/server/address, 25 s timeout) did not get a reply while the first tap occurred, and a retry only opened the private connection ~50 s after the tap; showInputMethod was called with a null glib proxy. The recreated QApplication had a new event dispatcher that did not own the QtDBus QSocketNotifier objects created during prewarm. Cache reuse (no -graphicssystem argument) keeps the prewarmed application and its already connected input context; the first editor tap then sends the show request and the keyboard maps (run.Ou8nhs, and the probe-count check run.JlRfG3 with the same cache reuse reached the keyboard).",
     "theme_side_effect": "With cache reuse the cached MTheme was constructed during prewarm with MTheme::RemoteTheme (ARM default) and MComponentData::reinit() does not apply the parsed -local-theme theme service; remote theme pixmap delivery is unavailable in this QEMU environment, so all pixmaps drew as the red invalid-pixmap fill (verified in run.JlRfG3). Interposing the MTheme constructors in the preloaded launcher adapter (maps RemoteTheme to LocalTheme) restores the local Blanco theme (run.BeEUei with a probe and run.Ou8nhs clean).",
     "maliit_server_address_env": "The MALIIT_SERVER_ADDRESS FixedAddress override does not exist in the installed PR1.3 libminputcontext.so (no such string; only MALIIT_DEBUG and MIC_ENABLE_DEBUG exist), and setting it in the applauncherd environment had no effect (run.OXKqrt); the approach was reverted.",
-    "transition_black_frames": "run.Ou8nhs: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s full-black frames; direct run.8pLBxg has 0. The same flash occurs with and without the theme shim (run.JlRfG3 red-theme motion samples: show 19, hide 5, show-again 29, hide-cancel 5). X11 window geometry/map state of Notes, keyboard and the pid-0 overlay window matches the direct baseline at every observation. Cause not yet identified."
+    "transition_black_frames": "run.Ou8nhs: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s full-black frames; direct run.8pLBxg has 0. The same flash occurs with and without the theme shim (run.JlRfG3 red-theme motion samples: show 19, hide 5, show-again 29, hide-cancel 5). X11 window geometry/map state of Notes, keyboard and the pid-0 overlay window matches the direct baseline at every observation. Cause not yet identified.",
+    "transition_investigation": "Round 7: X11 property comparison between a direct baseline (run.uY3tE8, PASS) and the original-mode run (run.KaV9tG) found one real difference: the Notes windows carry _MEEGOTOUCH_WM_INVOKED_BY = 0 in original mode (set by MComponentCache::mApplicationWindow()->reinit()->updateChainTaskData()) and the property is absent in direct mode; original also leaves hidden cache windows (componentcache_pre_initialized_mapplication from the replacement booster-m, two mdeclarativecache_pre_initialized_qapplication windows) that direct lacks. Deleting _MEEGOTOUCH_WM_INVOKED_BY from every notes window at each X11 inspection (run.7Jky6x) did not change the black flash (show 19/365, hide-save 6/233, show-again 28/236, hide-cancel 5/159 samples), so that property is not the cause. X11 mapped-window set and active window are unchanged across the flash (winlog run.lef9C3); compositor owner does not change (no restart)."
    },
    "fix": "Reuse the prewarmed MApplication: drop -graphicssystem raster from Exec (Qt graphics system comes from QT_GRAPHICSSYSTEM=raster in the applauncherd environment) so MComponentCache keeps the cached application, its QtDBus dispatch and the prewarmed MInputContext; add the MTheme constructor shim in the launcher adapter so the cached MTheme uses LocalTheme (reinit ignores the parsed -local-theme theme service).",
    "superseded_result": "The earlier run.cS2u9V (keyboard map=0) and the round-5 probe conclusion that showInputMethod was a no-op are superseded by the MApplication-recreation root cause and the cache-reuse fix."
