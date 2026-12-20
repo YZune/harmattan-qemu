@@ -191,6 +191,20 @@ So the plugin initialisation and the private-bus connection exist; the missing
 step is the client-side show trigger after the editor gains focus (the caret is
 visible in the editor frame), and is not yet resolved.
 
+The MeeGoTouch source for this release shows the path a text edit is expected to
+take: `MTextEdit::focusInEvent` → `MTextEditPrivate::requestAutoSip`/`requestSip`
+sets `WA_InputMethodEnabled` on the focused `QGraphicsView`, calls
+`QInputContext::setFocusWidget(view)` and then
+`MInputMethodState::requestSoftwareInputPanel()`, which in this Maliit build
+calls `Maliit::requestInputMethodPanel()` directly. A temporary probe
+interposing the exported calls of that path recorded none of them after the
+editor tap in an original-mode run. That is a lead rather than a conclusion:
+a call bound inside its own library is not interposable, so the next step is a
+direct-mode comparison with the same instrumentation. (Interposing
+`QApplication::notify` was tried and had to be removed: it stalled the M
+booster prewarm — the state report then shows the daemon still waiting for
+`booster-m`.)
+
 Because of the Notes blocker this stage is **not accepted** and the PR is a
 draft. Nothing here is a device claim: this remains a QEMU experiment.
 

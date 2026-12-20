@@ -161,6 +161,16 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
 所以插件初始化与私有总线连接都存在；缺失的是编辑区获得焦点（编辑帧中光标可见）后
 客户端侧的 show 触发，尚未解决。
 
+本版本 MeeGoTouch 源码中的预期路径是：`MTextEdit::focusInEvent` →
+`MTextEditPrivate::requestAutoSip`/`requestSip` 先在获得焦点的 `QGraphicsView`
+上设置 `WA_InputMethodEnabled`，调用 `QInputContext::setFocusWidget(view)`，再调用
+`MInputMethodState::requestSoftwareInputPanel()`；该 Maliit 构建中后者直接调用
+`Maliit::requestInputMethodPanel()`。一个临时拦截该路径导出函数的探针在原版模式的
+编辑区点击后没有记录到它们中的任何一个。这只是线索而非结论：在所属库内部绑定的调用
+无法被拦截，下一步是用相同手段在 direct 模式下做对照。（曾尝试拦截
+`QApplication::notify`，但会让 M booster 预热停滞——状态报告里守护进程一直等不到
+`booster-m`——已移除。）
+
 由于 Notes 受阻，本阶段**未被接受**，PR 保持草稿状态。这里没有任何设备侧结论：它仍是
 QEMU 实验。
 

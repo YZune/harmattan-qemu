@@ -185,7 +185,14 @@
      "/tmp/hq-exp41c",
      "/tmp/hq-exp42",
      "/tmp/hq-exp44",
-     "/tmp/hq-exp45"
+     "/tmp/hq-exp45",
+     "/tmp/hq-exp48",
+     "/tmp/hq-exp49",
+     "/tmp/hq-exp50",
+     "/tmp/hq-exp50b",
+     "/tmp/hq-exp50c",
+     "/tmp/hq-exp51",
+     "/tmp/hq-exp52"
     ],
     "negative_experiments": [
      "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
@@ -199,7 +206,9 @@
      "app_is_booster": "after the Notes icon tap pidof notes == pidof booster-m (same PID, e.g. 376): the booster process itself becomes the app in place, carrying the prewarmed QInputContext",
      "probe": "/tmp/hq-exp44 (run probe.3k_6qg7w)"
     },
-    "transient_fork_race": "report_launcher_state now waits (bounded 2 s, 0.1 s steps) while more than one applauncherd.bin process still has Name applauncherd*: applauncherd forks a fresh booster when an app takes over one and that child briefly carries the daemon task name before being renamed booster-*. This keeps the existing exact-one-daemon validation; the race was observed in run.ThmzKi."
+    "transient_fork_race": "report_launcher_state now waits (bounded 2 s, 0.1 s steps) while more than one applauncherd.bin process still has Name applauncherd*: applauncherd forks a fresh booster when an app takes over one and that child briefly carries the daemon task name before being renamed booster-*. This keeps the existing exact-one-daemon validation; the race was observed in run.ThmzKi.",
+    "meegotouch_show_path": "Upstream MeeGoTouch source: MTextEdit::focusInEvent -> MTextEditPrivate::requestAutoSip/requestSip: sets WA_InputMethodEnabled on the focused QGraphicsView, calls QInputContext::setFocusWidget(view), then MInputMethodState::requestSoftwareInputPanel(); in this Maliit build that calls Maliit::requestInputMethodPanel() directly. A temporary interposition probe of these exported calls recorded none after the editor tap in original mode (probe.2xxbqx3l, probe.xk272s1g). Caveat: calls bound inside their own library are not interposable, so a direct-mode comparison with the same instrumentation is the next check; not a conclusion.",
+    "probe_interposition_caveat": "Interposing QApplication::notify (probe.hqcxs1w6, probe.erfxxafg) stalled the M booster prewarm (N00_LAUNCHER_START_READY waitticks=40, transient booster PIDs still named applauncherd.bi). Removed; healthy runs show waitticks 1-4. Interposing Maliit::requestInputMethodPanel and MInputMethodState/focusWidget/inputContext calls did not log; the direct-mode control through a wrapper with LD_PRELOAD did not show the keyboard either, so that control is not a clean comparison (the adapter also interposes libcreds in the direct process)."
    }
   },
   "chinese_notes_launcher": {
