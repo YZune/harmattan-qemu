@@ -141,6 +141,7 @@ Verified in the recorded runs (see the [validation record](launcher-validation.j
 | Calculator `2 + 3 = 5` and return | PASS — the `FIVE_RGB` pin matches and the edge swipe returns to the original Home frame. |
 | Calculator same-instance resume | PASS — after returning to Home, the Calculator icon tap starts a second original invoker which the snapshot `--single-instance` path lets the pinned single-instance plugin raise the existing window (`01000002`, same PID 480). The new invoker exits; its adapter grant is accepted only with the pinned executable digest. The final edge swipe returns to Home. |
 | Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions) still passes unchanged. |
+| Chinese launcher run | BLOCKED — `--launcher-chinese-headless-diagnostic` starts the original launcher and boosted Notes (PID 528), but the keyboard window is `map=0` in all seven stages. After `layout_en` the active window is Home instead of Notes (a tap meant for the missing keyboard), so the validator stops at "original Notes window is not focused in Chinese run". |
 
 Still blocked in this draft:
 
@@ -153,12 +154,29 @@ Still blocked in this draft:
    check, and the Chinese Pinyin probe cannot be validated. Without
    `-showWindow`, the Notes window does not come up at all through the chain.
 
-A related observation: in the boosted app, incoming D-Bus calls to the
-MApplication `launch` method time out with `NoReply` (a direct-mode probe gets
-an `Introspect` reply and a method return for the same calls). The Calculator
-resume path now avoids that call through the original single-instance option;
-the same dispatch difference may or may not be involved in the Notes keyboard
-behaviour, which is not yet resolved.
+What the current evidence shows about that blocker:
+
+- the boosted Notes process owns the `com.nokia.notes` name on the session bus
+  (GetConnectionUnixProcessID answers with its PID), yet an Introspect call to
+  that name times out with `NoReply`; the direct-mode instance answers. The
+  same holds for the MApplication `launch` call that Calculator used to hit;
+  the Calculator resume path now avoids that call through the original
+  single-instance option;
+- with `QDBUS_DEBUG=1` the boosted Notes log (`/tmp/n00-shell-launcher.log`)
+  shows the MInputContext address query at startup: `Properties.Get` on
+  `org.maliit.server` `/org/maliit/server/address` succeeds and returns the
+  same `unix:abstract=/tmp/maliit-server/dbus-...` address that
+  `meego-im-uiserver` advertises. The process also has a connected socket to
+  that private bus;
+- the Maliit server log is byte-identical before and after the editor tap: the
+  keyboard styles and MIm* widgets are already built when the IME starts. After
+  the tap the IME log gains no line, the keyboard window (`00a00002`) stays
+  `map=0`, and none of the recorded motion frames during the show interval
+  contains a keyboard (the same probe on the direct path maps `00c00002`).
+
+So the plugin initialisation and the private-bus connection exist; the missing
+step is somewhere between the editor getting focus and the keyboard window
+being mapped, and is not yet resolved.
 
 Because of the Notes blocker this stage is **not accepted** and the PR is a
 draft. Nothing here is a device claim: this remains a QEMU experiment.
@@ -169,7 +187,9 @@ draft. Nothing here is a device claim: this remains a QEMU experiment.
   `QT_GRAPHICSSYSTEM=raster`. Splash and animation handoff (PR 2.3) stay off.
 - E-booster applications, `--type=e`, and any application other than Calculator
   and Notes.
-- Chinese Notes typing/saving (blocked by the Missing keyboard above).
+- Chinese Notes typing/saving: the original-launcher run reaches the same keyboard
+  blocker (see the table); the direct `--chinese-headless-diagnostic` baseline is
+  unchanged.
 - Performance pairs: the stage has no READY / cold-start / warm-resume paired
   timings yet; the Qt prewarm cost during startup is not measured here.
 - Physical display/input behavior, frame rate, persistent profiles and

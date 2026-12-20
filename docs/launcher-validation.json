@@ -164,11 +164,33 @@
    "status": "BLOCKED",
    "run": "run.cS2u9V/ui",
    "observed": "After tapping the new-note editor the Maliit keyboard window 00a00002 stays unmapped (map=0) in original mode; the same diagnostic on the default direct path maps it (00c00002, map=2). No key reaches Notes: English typing/save and Chinese Pinyin entry cannot be validated. Same result with Home executing notes.desktop Exec directly (--single-instance, X-Maemo-Method removed) and via the notes service.",
-   "direct_reference_run": "run.8pLBxg/ui (PASS, keyboard editor mapped)"
+   "direct_reference_run": "run.8pLBxg/ui (PASS, keyboard editor mapped)",
+   "debug_evidence": {
+    "direct_keyboard_window": "00c00002 map=2",
+    "original_keyboard_window": "00a00002 map=0",
+    "original_session_bus_name_owner": "com.nokia.notes -> Notes PID (GetConnectionUnixProcessID)",
+    "original_introspect_to_notes": "NoReply (direct mode replies)",
+    "original_maliit_address_query": "Properties.Get org.maliit.server /org/maliit/server/address -> MethodReturn at app startup (QDBUS_DEBUG=1 log in /tmp/n00-shell-launcher.log)",
+    "original_maliit_private_bus_socket": "/proc/net/unix: Notes socket inode paired with @/tmp/maliit-server/dbus-... listener",
+    "ime_log_before_after_editor_tap": "40463 -> 40463 bytes (no new line after tap)",
+    "show_interval_motion_frames": "no keyboard-bearing frame; final frame is the editor without keyboard",
+    "probes": [
+     "/tmp/hq-exp20",
+     "/tmp/hq-exp23-orig",
+     "/tmp/hq-exp24",
+     "/tmp/hq-exp31-orig",
+     "/tmp/hq-exp32",
+     "/tmp/hq-exp38",
+     "/tmp/hq-exp40"
+    ]
+   }
   },
   "chinese_notes_launcher": {
-   "status": "NOT RUN",
-   "scope": "Blocked by notes_keyboard_input; --launcher-chinese-headless-diagnostic has not been accepted."
+   "status": "FAIL — blocked by notes_keyboard_input",
+   "run": "run.EdP1M6/ui",
+   "command": "sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-chinese-headless-diagnostic",
+   "observed": "Original launcher started; boosted Notes PID 528 opened; keyboard window 00a00002 stayed map=0 in all 7 stages (notes, layout_en, layout_zh, candidates, committed, saved, returned); active window was Notes 01000002 in notes/layout_en and Home 01200002 from layout_zh onward, so the validator raised \"original Notes window is not focused in Chinese run\" (arm64-chinese.py:385). No pinyin candidate, commit or save was accepted.",
+   "cause": "Same unmapped-Maliit-keyboard blocker as the English Notes probe; taps meant for the keyboard landed on Home."
   },
   "paired_performance": {
    "status": "NOT RUN",
@@ -187,7 +209,8 @@
  },
  "blockers": [
   "Notes keyboard: the Maliit keyboard window is not mapped in original mode after opening the Notes editor; English typing/save and Chinese Pinyin cannot be validated.",
-  "Boosted app incoming D-Bus dispatch is unresponsive (Introspect and MApplication launch time out with NoReply while the direct path replies). Calculator resume now avoids that D-Bus launch call via the original single-instance option; whether the same difference affects the Notes keyboard is unresolved."
+  "Boosted app incoming D-Bus dispatch is unresponsive (Introspect and MApplication launch time out with NoReply while the direct path replies) even though the boosted Notes process owns com.nokia.notes on the session bus. Calculator resume now avoids that D-Bus launch call via the original single-instance option; whether the same difference affects the Notes keyboard is unresolved.",
+  "Notes keyboard probe evidence (QDBUS_DEBUG=1): the boosted Notes process queries org.maliit.server /org/maliit/server/address successfully at startup and holds a connected socket to the advertised unix:abstract=/tmp/maliit-server/dbus-... private bus; the IME log is unchanged across the editor tap (MIm* keyboard widgets are built at IME startup), the keyboard window stays map=0 and no show-interval motion frame contains a keyboard. The gap is between editor focus and the keyboard window mapping."
  ],
  "commands": [
   "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",

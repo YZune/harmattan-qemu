@@ -122,6 +122,7 @@ Calculator、Keyboard Notes、Chinese Notes 观察一同上报，并在旧检查
 | Calculator `2 + 3 = 5` 与返回 | 通过——`FIVE_RGB` 锁定画面一致，边缘滑动返回原版 Home 画面。 |
 | Calculator 同实例恢复 | 通过——返回 Home 后点击 Calculator 图标会启动第二个原版 invoker，快照的 `--single-instance` 路径由锁定的 single-instance 插件抬升已有窗口（`01000002`，PID 仍为 480）。新 invoker 随即退出；其适配器授权只有在带锁定可执行文件摘要时才被接受。最后的边缘滑动返回 Home。 |
 | 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场）保持通过。 |
+| 中文启动器运行 | 受阻——`--launcher-chinese-headless-diagnostic` 启动了原版启动器与 boosted Notes（PID 528），但键盘窗口在全部 7 个阶段均为 `map=0`。`layout_en` 之后前台变成 Home 而非 Notes（本应落在缺失键盘上的点击），因此验证器停在 “original Notes window is not focused in Chinese run”。 |
 
 本稿中仍受阻的项：
 
@@ -132,10 +133,24 @@ Calculator、Keyboard Notes、Chinese Notes 观察一同上报，并在旧检查
    键盘探测停在保存文本检查，中文拼音探测也无法验证。若不加 `-showWindow`，Notes 窗口
    经该链根本不会出现。
 
-相关观察：boosted 应用中发往 MApplication `launch` 方法的入站 D-Bus 调用以 `NoReply`
-超时（同一调用在 direct 路径探针中有 `Introspect` 回复与方法返回）。Calculator 恢复
-路径现已通过原版 single-instance 选项绕开该调用；同样的分发差异是否参与 Notes 键盘
-行为尚未确认。
+当前证据显示：
+
+- boosted Notes 进程在会话总线上拥有 `com.nokia.notes` 名称
+  （GetConnectionUnixProcessID 返回其 PID），但对这个名称的 Introspect 调用以
+  `NoReply` 超时；direct 模式的实例会应答。Calculator 之前遇到的 MApplication
+  `launch` 调用也一样；Calculator 恢复路径现已通过原版 single-instance 选项绕开
+  该调用；
+- 打开 `QDBUS_DEBUG=1` 后，boosted Notes 的日志（`/tmp/n00-shell-launcher.log`）
+  显示 MInputContext 在启动时查询地址：对 `org.maliit.server`
+  `/org/maliit/server/address` 的 `Properties.Get` 成功，返回与
+  `meego-im-uiserver` 公告一致的 `unix:abstract=/tmp/maliit-server/dbus-...`
+  地址；该进程也持有到这条私有总线的已连接 socket；
+- Maliit 服务日志在点击编辑区前后逐字节相同：键盘样式与 MIm* 控件在 IME 启动时就
+  已建好。点击后 IME 日志没有新行，键盘窗口（`00a00002`）保持 `map=0`，show 区间
+  内录下的运动帧也没有任何一帧包含键盘（同一探针在 direct 路径会映射 `00c00002`）。
+
+也就是说，插件初始化与私有总线连接都存在；缺失的环节在编辑区获得焦点到键盘窗口
+映射之间，尚未解决。
 
 由于 Notes 受阻，本阶段**未被接受**，PR 保持草稿状态。这里没有任何设备侧结论：它仍是
 QEMU 实验。
@@ -145,6 +160,7 @@ QEMU 实验。
 - 共享主题（PR 2.2）：本模式仍使用 `-local-theme` 与 `QT_GRAPHICSSYSTEM=raster`；
   splash 与动画交接（PR 2.3）保持关闭。
 - E booster 应用、`--type=e` 以及 Calculator/Notes 之外的任何应用。
-- 中文 Notes 输入/保存（受上述键盘缺失阻塞）。
+- 中文 Notes 输入/保存：原版启动器运行遇到同一键盘受阻项（见上表）；direct 的
+  `--chinese-headless-diagnostic` 基线保持不变。
 - 性能成对测量：本阶段尚无 READY/冷启动/热恢复的成对计时；启动期间 Qt 预热开销未在此测量。
 - 物理显示/输入行为、帧率、持久 profile 与非快照使用。
