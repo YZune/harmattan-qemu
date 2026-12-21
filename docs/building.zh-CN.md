@@ -147,9 +147,11 @@ sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic
 sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic
 ```
 
-[原版 PR1.3 启动服务](launcher.zh-CN.md)是可选**草稿**实验，默认关闭。启动器模式要求
+[原版 PR1.3 启动服务](launcher.zh-CN.md)是可选实验，默认关闭。启动器模式要求
 原版 System UI 与 Maliit 键盘、竖屏 `--device-orientation display`、关闭 splash 并使用
-一次性快照；目前会在已记录的受阻项处停止。
+一次性快照；目前已在 Calculator 与 Notes 上完成验证。由于启动器会改写快照内的 invoker
+与应用入口，它会先拒绝 `HARMATTAN_USER_PROFILE` 再打开档案：`HARMATTAN_UI_LAUNCHER=original`
+不能与持久化档案同时使用。
 
 全新 Cocoa 交互构建支持[双指横向和纵向滚动](trackpad.zh-CN.md)，手势识别与惯性仍由 guest 处理。
 
@@ -174,7 +176,7 @@ python3 scripts/create-local-launcher.py \
 
 | 变量 | 值与用途 |
 | --- | --- |
-| `HARMATTAN_USER_PROFILE` | 私有持久档案目录；默认不设置；仅用于交互会话 |
+| `HARMATTAN_USER_PROFILE` | 私有持久档案目录；默认不设置；仅用于交互会话；不能与 `HARMATTAN_UI_LAUNCHER=original` 同用 |
 | `HARMATTAN_UI_NETWORK` | `off`（默认）/ `user`；[SDK 以太网、DHCP 与用户态联网](networking.zh-CN.md) |
 | `HARMATTAN_UI_CA_CERTIFICATES` | `off`（默认）/ `host`；[所选 Python 的临时 CA 信任库](networking.zh-CN.md) |
 | `HARMATTAN_UI_BROWSER_MODE` | `original`（默认）/ `basic`；[关闭网页 JavaScript 的可选浏览模式](networking.zh-CN.md#可选基础网页模式)，要求 `user` 联网 |
@@ -187,7 +189,7 @@ python3 scripts/create-local-launcher.py \
 | `HARMATTAN_UI_CALL_LOCKSCREEN` | `off`（默认）／`on`；要求同时启用来电模拟与锁屏，见[锁屏来电](call-simulation.zh-CN.md#锁屏来电) |
 | `HARMATTAN_UI_KEYBOARD` | `on` / `off` |
 | `HARMATTAN_UI_CHINESE` | `off`（默认）/ `on`；[简体中文、MHei 字体与搜狗拼音](chinese.zh-CN.md)，要求原版键盘 |
-| `HARMATTAN_UI_LAUNCHER` | `direct`（默认）/ `original`；[草稿阶段原版 PR1.3 invoker/applauncherd/booster 链](launcher.zh-CN.md)，仅限 Calculator/Notes 诊断，目前受阻于同实例恢复与 Notes 键盘输入 |
+| `HARMATTAN_UI_LAUNCHER` | `direct`（默认）/ `original`；[原版 PR1.3 invoker/applauncherd/booster 链](launcher.zh-CN.md)，仅限 Calculator/Notes 诊断，已在 Calculator 与 Notes 上验证；必须使用一次性快照，且不能与 `HARMATTAN_USER_PROFILE` 同用 |
 | `HARMATTAN_UI_TRACKPAD` | `on`（默认）/ `off`；[Cocoa 双指触摸滚动](trackpad.zh-CN.md) |
 | `HARMATTAN_UI_BOOT_ANIMATION` | `on`（交互默认）/ `off`（直接显示启动过程）；需要重新构建 Cocoa interaction |
 | `HARMATTAN_UI_HANDOFF` | `on` / `off` |

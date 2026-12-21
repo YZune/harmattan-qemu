@@ -147,10 +147,13 @@ sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-headless-diagnostic
 sh scripts/harmattan-qemu/run-arm64-ui.sh --chinese-profile-diagnostic
 ```
 
-The [original PR1.3 launcher](launcher.md) is an opt-in **draft** experiment and is
-off by default. The launcher modes require the original System UI and Maliit
+The [original PR1.3 launcher](launcher.md) is an opt-in experiment and is off
+by default. The launcher modes require the original System UI and Maliit
 keyboard, portrait `--device-orientation display`, no splash and a disposable
-snapshot; they currently stop at the documented blockers.
+snapshot; they are validated for Calculator and Notes. Because the launcher
+rewrites the snapshot's invoker and application entries, the launcher rejects
+`HARMATTAN_USER_PROFILE` before opening the profile: `HARMATTAN_UI_LAUNCHER=original`
+cannot be combined with a persistent profile.
 
 Fresh Cocoa interaction builds support [two-finger horizontal and vertical scrolling](trackpad.md), with gesture recognition and inertia retained in the guest.
 
@@ -175,7 +178,7 @@ Useful overrides:
 
 | Variable | Values / use |
 | --- | --- |
-| `HARMATTAN_USER_PROFILE` | Private persistent profile directory; unset by default; interactive use only |
+| `HARMATTAN_USER_PROFILE` | Private persistent profile directory; unset by default; interactive use only; rejected with `HARMATTAN_UI_LAUNCHER=original` |
 | `HARMATTAN_UI_NETWORK` | `off` (default) / `user`; [SDK Ethernet, DHCP and user networking](networking.md) |
 | `HARMATTAN_UI_CA_CERTIFICATES` | `off` (default) / `host`; [temporary CA trust from the selected Python](networking.md) |
 | `HARMATTAN_UI_BROWSER_MODE` | `original` (default) / `basic`; [optional browsing with webpage JavaScript disabled](networking.md#optional-basic-web-mode), requires `user` networking |
@@ -188,7 +191,7 @@ Useful overrides:
 | `HARMATTAN_UI_CALL_LOCKSCREEN` | `off` (default) / `on`; requires call simulation and lockscreen, see [locked incoming calls](call-simulation.md#locked-incoming-calls) |
 | `HARMATTAN_UI_KEYBOARD` | `on` / `off` |
 | `HARMATTAN_UI_CHINESE` | `off` (default) / `on`; [Simplified Chinese locale, MHei font and Sogou Pinyin](chinese.md), requires the original keyboard |
-| `HARMATTAN_UI_LAUNCHER` | `direct` (default) / `original`; [draft original PR1.3 invoker/applauncherd/booster chain](launcher.md), limited to Calculator/Notes diagnostics, currently blocked on same-instance resume and Notes keyboard input |
+| `HARMATTAN_UI_LAUNCHER` | `direct` (default) / `original`; [original PR1.3 invoker/applauncherd/booster chain](launcher.md), limited to Calculator/Notes diagnostics, validated for Calculator and Notes; requires a disposable snapshot and is rejected with `HARMATTAN_USER_PROFILE` |
 | `HARMATTAN_UI_TRACKPAD` | `on` (default) / `off`; [Cocoa two-finger touch scrolling](trackpad.md) |
 | `HARMATTAN_UI_BOOT_ANIMATION` | `on` (interactive default) / `off` (show startup directly); requires a fresh Cocoa interaction build |
 | `HARMATTAN_UI_HANDOFF` | `on` / `off` |
