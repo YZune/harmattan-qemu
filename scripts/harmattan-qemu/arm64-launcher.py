@@ -302,6 +302,8 @@ def validate_state(block, *, initial=False, app=None, app_pid=None, home_pid=Non
                       if event['event'] == 'app' and event['name'] == app]
         if not app_events or any(event['value'] != proc['pid'] for event in app_events):
             raise ValueError('no matching adapter app grant for the boosted PID')
+        if len(app_events) != 1:
+            raise ValueError('expected exactly one adapter app grant for the boosted PID')
         other_apps = [event for event in events
                       if event['event'] == 'app' and event['name'] != app]
         if other_apps:
@@ -324,6 +326,11 @@ def validate_state(block, *, initial=False, app=None, app_pid=None, home_pid=Non
                 if event.get('exe_md5') == INVOKER_MD5:
                     if event['value'] <= 0:
                         raise ValueError('launcher adapter invoker PID is not positive')
+                    collisions = {daemon['pid']} | {item['pid'] for item in boosters.values()}
+                    if app is not None and not initial:
+                        collisions.add(apps['app-' + app]['pid'])
+                    if event['value'] in collisions:
+                        raise ValueError('launcher adapter invoker PID collides with another launcher process')
                     continue
                 raise ValueError('adapter invoker PID is not a live invoker process')
             if event['value'] <= 0:
@@ -349,6 +356,11 @@ def validate_state(block, *, initial=False, app=None, app_pid=None, home_pid=Non
                             'live': any(proc['pid'] == event['value'] for proc in processes),
                             'exe_md5': event.get('exe_md5')}
                            for event in state['compat'] if event['event'] == 'invoker'],
+        'audit_events': [{'event': event['event'], 'name': event.get('name'),
+                          'value': event['value'],
+                          **({'exe_md5': event['exe_md5']}
+                             if event.get('exe_md5') is not None else {})}
+                         for event in state['compat']],
         'compat_events': len(state['compat']),
         'components_verified': len(COMPONENTS),
         'sockets': sorted(state['sockets']),
@@ -383,58 +395,197 @@ def validate_app_block(stage_block, app, *, app_pid, home_pid, daemon_pid):
                           daemon_pid=daemon_pid)
 
 
+def audit_history(summary):
+    """Return ordered immutable audit fields for cross-observation checks.
+
+    The adapter audit log records events in order.  ``live`` is not recorded
+    by the adapter: it is derived from the process table at one observation
+    and may legitimately change (a short-lived activation invoker can exit
+    between observations).  Cross-observation comparisons therefore use only
+    ``(event, name, value, exe_md5)``; :func:`validate_state` still validates
+    live-process identity and exited-invoker evidence in every sample.
+    """
+    if not isinstance(summary, dict):
+        raise ValueError('missing launcher summary for audit history')
+    raw = summary.get('audit_events')
+    if not isinstance(raw, list):
+        raise ValueError('missing launcher audit event history')
+    events = []
+    for event in raw:
+        if not isinstance(event, dict):
+            raise ValueError('malformed launcher audit event history')
+        kind = event.get('event')
+        name = event.get('name')
+        value = event.get('value')
+        digest = event.get('exe_md5')
+        if kind not in ('invoker', 'app'):
+            raise ValueError('unexpected launcher adapter event in audit history')
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError('launcher audit history contains an invalid PID')
+        if digest is not None and digest != INVOKER_MD5:
+            raise ValueError('launcher audit history contains an altered executable digest')
+        if kind == 'invoker' and name is not None:
+            raise ValueError('malformed launcher invoker event in audit history')
+        if kind == 'app' and (name is None or digest is not None):
+            raise ValueError('malformed launcher app grant in audit history')
+        events.append((kind, name, value, digest))
+    return events
+
+
+def _invoker_sample(summary, audit):
+    """Cross-check the per-sample invoker list against the audit events."""
+    raw = summary.get('invoker_events')
+    if not isinstance(raw, list):
+        raise ValueError('missing invoker activation history')
+    expected = [(event[2], event[3]) for event in audit if event[0] == 'invoker']
+    actual = []
+    for event in raw:
+        if not isinstance(event, dict):
+            raise ValueError('malformed invoker activation history')
+        actual.append((event.get('pid'), event.get('exe_md5')))
+    if actual != expected:
+        raise ValueError('invoker activation history disagrees with the audit events')
+    return raw
+
+
+def _reactivation_reserved(summary):
+    reserved = {(summary.get('app') or {}).get('pid')}
+    reserved.update((summary.get('boosters') or {}).values())
+    if summary.get('daemon_pid') is not None:
+        reserved.add(summary['daemon_pid'])
+    return reserved
+
+
 def validate_reactivation(before, after, app, *, app_pid):
     """Require one fresh invoker activation for a single-instance re-tap.
 
-    ``before`` is the validated summary at the return to Home and ``after``
-    the summary after the re-tap.  The adapter audit log is cumulative: every
-    earlier event must remain in order and exactly one new invoker activation
-    event with a positive PID not seen earlier must be appended.  The boosted
-    application keeps its PID and its existing adapter grant, so no new
-    application launch is recorded.
+    The comparison uses the ordered immutable audit events, so an activation
+    invoker may be live in one sample and have exited normally in the next.
+    Exactly one new invoker event with a positive PID that appeared nowhere in
+    the earlier history must be appended; the app grant, app PID and audit
+    prefix stay unchanged.  Each sample must already have passed
+    :func:`validate_state` for live process identity and exit evidence.
     """
-    if before.get('applications') != {app: app_pid}:
-        raise ValueError('unexpected application set at the return to Home')
-    if after.get('applications') != {app: app_pid}:
-        raise ValueError('reactivation launched a different application or a second instance')
-    if (before.get('app', {}).get('pid') != app_pid or
-            after.get('app', {}).get('pid') != app_pid):
-        raise ValueError('boosted application PID changed after reactivation')
+    for name, summary in (('returned', before), ('reopened', after)):
+        if not isinstance(summary, dict):
+            raise ValueError('missing launcher summary for reactivation validation')
+        if summary.get('applications') != {app: app_pid}:
+            raise ValueError(f'unexpected application set {name} during reactivation')
+        if (summary.get('app') or {}).get('pid') != app_pid:
+            raise ValueError('boosted application PID changed after reactivation')
+        audit = audit_history(summary)
+        grants = [event for event in audit if event[0] == 'app']
+        if len(grants) != 1 or grants[0][1] != app or grants[0][2] != app_pid:
+            raise ValueError('expected exactly one matching app grant for reactivation')
     if before.get('daemon_pid') != after.get('daemon_pid'):
         raise ValueError('applauncherd PID changed during reactivation')
-    old_events = before.get('invoker_events')
-    new_events = after.get('invoker_events')
-    if (not isinstance(old_events, list) or not old_events or
-            not isinstance(new_events, list)):
+    old_audit = audit_history(before)
+    new_audit = audit_history(after)
+    old_events = _invoker_sample(before, old_audit)
+    _invoker_sample(after, new_audit)
+    if not old_events:
         raise ValueError('missing invoker activation history for reactivation validation')
-    if any(not isinstance(event, dict) or isinstance(event.get('pid'), bool) or
-           not isinstance(event.get('pid'), int) or event['pid'] <= 0
-           for event in old_events):
-        raise ValueError('invoker activation history contains an invalid PID')
-    if new_events[:len(old_events)] != old_events:
+    if new_audit[:len(old_audit)] != old_audit:
         raise ValueError('invoker activation history is stale or reordered after re-tap')
-    if len(new_events) != len(old_events) + 1:
+    tail = new_audit[len(old_audit):]
+    if len(tail) != 1 or tail[0][0] != 'invoker':
         raise ValueError('reactivation must add exactly one new invoker activation event')
-    fresh = new_events[-1]
-    pid = fresh.get('pid') if isinstance(fresh, dict) else None
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-        raise ValueError('reactivation invoker PID is not a valid positive PID')
-    earlier = [event['pid'] for event in old_events]
-    if pid in earlier:
+    fresh = tail[0]
+    pid = fresh[2]
+    seen = {event['pid'] for event in old_events}
+    if pid in seen:
         raise ValueError('reactivation reused an earlier invoker PID instead of a fresh activation')
-    reserved = {app_pid, after.get('daemon_pid')}
-    reserved.update((after.get('boosters') or {}).values())
-    reserved.update((before.get('boosters') or {}).values())
+    reserved = _reactivation_reserved(before) | _reactivation_reserved(after)
     if pid in reserved:
         raise ValueError('reactivation invoker PID collides with another launcher process')
-    if fresh.get('exe_md5') is not None and fresh['exe_md5'] != INVOKER_MD5:
+    if fresh[3] is not None and fresh[3] != INVOKER_MD5:
         raise ValueError('reactivation invoker audit executable digest mismatch')
-    if before.get('compat_events', 0) + 1 != after.get('compat_events', 0):
-        raise ValueError('reactivation added unexpected launcher audit events')
-    before_grants = before.get('compat_events', 0) - len(old_events)
-    after_grants = after.get('compat_events', 0) - len(new_events)
-    if before_grants != after_grants:
+    before_grants = len([event for event in old_audit if event[0] == 'app'])
+    after_grants = len([event for event in new_audit if event[0] == 'app'])
+    if before_grants != 1 or after_grants != 1:
         raise ValueError('reactivation recorded a new application grant')
-    return {'invoker_pid': pid, 'live': fresh.get('live'),
-            'exe_md5': fresh.get('exe_md5'),
+    live = after['invoker_events'][-1].get('live')
+    if not isinstance(live, bool):
+        raise ValueError('missing invoker liveness sample for reactivation')
+    return {'invoker_pid': pid, 'live': live, 'exe_md5': fresh[3],
             'previous_invoker_events': len(old_events)}
+
+
+def validate_audit_history(observations, app, *, app_pid, reactivation=None):
+    """Check ordered immutable audit history across one app audit period.
+
+    ``observations`` is the ordered list of ``(label, summary)`` pairs for
+    observations where the boosted application is running (the initial empty
+    state is validated separately with ``validate_state(initial=True)``).
+    Every observation must hold exactly one matching app grant and the same
+    application identity.  History may only grow by appending:
+
+    - the first observation is exactly one invoker activation + one app grant;
+    - every later observation keeps the earlier audit list as an ordered
+      prefix; new invoker events are allowed only at ``reactivation``, where
+      exactly one previously unseen positive invoker PID may be appended;
+    - any other added, removed, reordered or altered event fails.
+
+    ``live`` changes are ignored here; each summary was validated separately.
+    Returns the activation record for the ``reactivation`` label, else None.
+    """
+    observations = list(observations)
+    if not observations:
+        raise ValueError('missing launcher observations for audit history')
+    labels = [label for label, _ in observations]
+    if len(set(labels)) != len(labels):
+        raise ValueError('duplicate launcher observation label for audit history')
+    if reactivation is not None and labels.count(reactivation) != 1:
+        raise ValueError('missing re-tap observation for audit history')
+    reserved = {app_pid}
+    for _, summary in observations:
+        if not isinstance(summary, dict):
+            raise ValueError('missing launcher summary for audit history')
+        reserved.update(_reactivation_reserved(summary))
+    previous = None
+    seen_invokers = set()
+    activation = None
+    for label, summary in observations:
+        if summary.get('applications') != {app: app_pid}:
+            raise ValueError('application set changed during the launcher audit period')
+        if (summary.get('app') or {}).get('pid') != app_pid:
+            raise ValueError('boosted application PID changed during the launcher audit period')
+        events = audit_history(summary)
+        raw_invokers = _invoker_sample(summary, events)
+        grants = [event for event in events if event[0] == 'app']
+        if len(grants) != 1 or grants[0][1] != app or grants[0][2] != app_pid:
+            raise ValueError('expected exactly one matching app grant in the launcher audit period')
+        invokers = [event for event in events if event[0] == 'invoker']
+        if not invokers:
+            raise ValueError('no verified invoker credential request recorded')
+        if previous is None:
+            if (len(events) != 2 or len(invokers) != 1 or
+                    events[0][0] != 'invoker' or events[1][0] != 'app'):
+                raise ValueError('initial application observation must hold one invoker activation and one app grant')
+            seen_invokers.add(invokers[0][2])
+            previous = events
+            continue
+        if len(events) < len(previous) or events[:len(previous)] != previous:
+            raise ValueError('ordered launcher audit history was lost or reordered between observations')
+        tail = events[len(previous):]
+        if label == reactivation:
+            if len(tail) != 1 or tail[0][0] != 'invoker':
+                raise ValueError('re-tap must add exactly one new invoker activation event')
+            fresh = tail[0]
+            if fresh[2] in seen_invokers:
+                raise ValueError('re-tap reused an invoker PID that appeared earlier in the audit period')
+            if fresh[2] in reserved:
+                raise ValueError('reactivation invoker PID collides with another launcher process')
+            seen_invokers.add(fresh[2])
+            live = raw_invokers[-1].get('live')
+            if not isinstance(live, bool):
+                raise ValueError('missing invoker liveness sample for reactivation')
+            activation = {'invoker_pid': fresh[2], 'live': live,
+                          'exe_md5': fresh[3],
+                          'previous_invoker_events': len(invokers) - 1}
+        elif tail:
+            raise ValueError('unexpected launcher audit event before the re-tap')
+        previous = events
+    if reactivation is not None and activation is None:
+        raise ValueError('missing invoker activation record for re-tap')
+    return activation

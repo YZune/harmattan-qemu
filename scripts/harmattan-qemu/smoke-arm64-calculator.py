@@ -11,8 +11,12 @@ CLOCK_SPEC.loader.exec_module(guest_clock)
 LAUNCHER_SPEC = importlib.util.spec_from_file_location('launcher', Path(__file__).with_name('arm64-launcher.py'))
 launcher = importlib.util.module_from_spec(LAUNCHER_SPEC)
 LAUNCHER_SPEC.loader.exec_module(launcher)
+KEYBOARD_SPEC = importlib.util.spec_from_file_location('keyboard_for_calculator', Path(__file__).with_name('arm64-keyboard.py'))
+keyboard = importlib.util.module_from_spec(KEYBOARD_SPEC)
+KEYBOARD_SPEC.loader.exec_module(keyboard)
 
 CALC_MD5 = 'b59070fbc46bf164750a2d3f4960d068'
+CALC_CLASS_HEX = b'calc\0Calc\0'.hex().encode()
 # Full native-coordinate RGB frames, visually checked against the actual
 # original Calculator after a Home tap and the real 2 + 3 = key sequence.
 ZERO_RGB = '7cf630898970109a10df0f44f4764708ee284b8a320807620da2a2fc46833425'
@@ -161,10 +165,16 @@ def validate_serial(data, home, *, launcher_mode='direct', launcher_pid=None):
                 raise ValueError('boosted Calculator is not owned by original applauncherd')
             launcher_stages[stage] = launcher.validate_app_block(
                 raw_block, 'calc', app_pid=int(pid), home_pid=home_pid, daemon_pid=launcher_pid)
-        window = unique(rb'^N00_X11_WINDOW id=([0-9a-f]{8}) map=2 geometry=864x480\+0\+0 pid=' +
-                        pid + rb' class=' + b'calc\0Calc\0'.hex().encode() + rb'$')
+        # Count every mapped Calculator window for this PID and class,
+        # regardless of size or signed offset, before checking that the sole
+        # window is the expected managed, focused and topmost one.
+        window = keyboard.mapped_application_window(block, pid, CALC_CLASS_HEX,
+                                                    label='Calculator')
         if window not in clients:
             raise ValueError('Calculator is not managed')
+        if not re.search(rb'^N00_X11_WINDOW id=' + window + rb' map=2 geometry=864x480\+0\+0 pid=' +
+                         pid + rb' class=' + CALC_CLASS_HEX + rb'$', block, re.M):
+            raise ValueError('Calculator window geometry changed')
         if app_pid is None:
             app_pid, app_window = pid, window
         elif (app_pid, app_window) != (pid, window):
@@ -176,15 +186,14 @@ def validate_serial(data, home, *, launcher_mode='direct', launcher_pid=None):
             'same_instance_resumed': True, 'home_returns': 2, 'observations': list(STAGES),
             'launcher_mode': launcher_mode}
     if launcher_mode == 'original':
-        # The audit log is cumulative: the re-tap after the first return to
-        # Home must append exactly one fresh invoker activation while keeping
-        # the boosted Calculator PID, window and single application grant.
-        # The final return to Home must not add another activation.
-        result['reactivation'] = launcher.validate_reactivation(
-            launcher_stages['returned'], launcher_stages['reopened'], 'calc', app_pid=int(app_pid))
-        if (launcher_stages['final']['invoker_events'] != launcher_stages['reopened']['invoker_events']
-                or launcher_stages['final']['compat_events'] != launcher_stages['reopened']['compat_events']):
-            raise ValueError('unexpected invoker activation after the final Home return')
+        # The audit log is cumulative across the whole Calculator audit period
+        # (the keyboard period was cleared before this exercise): one app
+        # grant, ordered immutable history, exactly one fresh invoker at the
+        # re-tap, and no new event after the final return.  A short-lived
+        # invoker may be live at reopened and exited at final.
+        result['reactivation'] = launcher.validate_audit_history(
+            [(stage, launcher_stages[stage]) for stage in STAGES[1:]],
+            'calc', app_pid=int(app_pid), reactivation='reopened')
         result['launcher_stages'] = launcher_stages
     return result
 

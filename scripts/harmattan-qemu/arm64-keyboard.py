@@ -96,12 +96,13 @@ def portrait_crop(ppm, box):
 NOTES_CLASS_HEX = b'6e6f746573004e6f74657300'
 
 
-def mapped_notes_window(block, pid):
-    """Return the single mapped, managed Notes application window ID.
+def mapped_application_window(block, pid, class_hex, *, label='application'):
+    """Return the single mapped, managed window ID for a PID and WM_CLASS.
 
-    Every mapped window owned by the Notes PID and class is counted regardless
-    of geometry, so a duplicate at another size or position cannot hide behind
-    the expected-window pattern.  Unmapped helper windows are not counted.
+    Every mapped window owned by that PID and class is counted regardless of
+    geometry, including signed/negative X11 offsets such as ``864x480+-8+0``.
+    A duplicate at another size or position therefore cannot hide behind the
+    expected-window pattern.  Unmapped helper windows are not counted.
     """
     clients_rows = re.findall(rb'^N00_X11_CLIENTS ([0-9a-f,]+)$', block, re.M)
     if len(clients_rows) != 1:
@@ -110,13 +111,18 @@ def mapped_notes_window(block, pid):
     if len(set(clients)) != len(clients):
         raise ValueError('duplicate managed X11 client entries')
     mapped = re.findall(
-        rb'^N00_X11_WINDOW id=([a-f0-9]{8}) map=2 geometry=[0-9]+x[0-9]+\+[0-9]+\+[0-9]+ pid='
-        + pid + rb' class=' + NOTES_CLASS_HEX + rb'$', block, re.M)
+        rb'^N00_X11_WINDOW id=([a-f0-9]{8}) map=2 geometry=[0-9]+x[0-9]+\+-?[0-9]+\+-?[0-9]+ pid='
+        + pid + rb' class=' + class_hex + rb'$', block, re.M)
     if len(mapped) != 1:
-        raise ValueError('duplicate Notes window or missing mapped Notes window')
+        raise ValueError(f'duplicate {label} window or missing mapped {label} window')
     if mapped[0] not in clients:
-        raise ValueError('mapped Notes window is not managed')
+        raise ValueError(f'{label} is not managed')
     return mapped[0]
+
+
+def mapped_notes_window(block, pid):
+    """Return the single mapped, managed Notes application window ID."""
+    return mapped_application_window(block, pid, NOTES_CLASS_HEX, label='Notes')
 
 
 def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=None):
@@ -201,6 +207,9 @@ def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=N
             'same_instance':True, 'key_magnifier_residue_pixels':0, 'layout_rgb_sha256':layout_hashes,
             'stages':list(STAGES), 'launcher_mode': launcher_mode}
     if launcher_mode == 'original':
+        launcher.validate_audit_history(
+            [(stage.decode(), launcher_stages[stage.decode()]) for stage, _ in blocks],
+            'notes', app_pid=int(notes_pid))
         result['launcher_stages'] = launcher_stages
     return result
 
@@ -215,16 +224,20 @@ def resume_block(data):
     return blocks[0]
 
 
-def returned_launcher_state(data, home, notes_pid, launcher_pid):
-    """Validated launcher summary at the return-to-Home observation."""
+def keyboard_launcher_states(data, home, notes_pid, launcher_pid):
+    """Validated launcher summaries for all eight English keyboard stages."""
     data = data.replace(b'\r', b'')
-    blocks = re.findall(rb'^N00_KEYBOARD_BEGIN_returned\n(.*?)\nN00_KEYBOARD_DONE_returned$',
-                        data, re.M | re.S)
-    if len(blocks) != 1:
-        raise ValueError('missing return-to-Home observation for Notes reactivation validation')
-    return launcher.validate_app_block(
-        blocks[0], 'notes', app_pid=notes_pid,
-        home_pid=home['pids']['meegotouchhome'], daemon_pid=launcher_pid)
+    states = []
+    for stage in STAGES:
+        marker = stage.encode()
+        blocks = re.findall(rb'^N00_KEYBOARD_BEGIN_' + marker + rb'\n(.*?)\nN00_KEYBOARD_DONE_' + marker + rb'$',
+                            data, re.M | re.S)
+        if len(blocks) != 1:
+            raise ValueError('missing keyboard observation for Notes audit history: ' + stage)
+        states.append((stage, launcher.validate_app_block(
+            blocks[0], 'notes', app_pid=notes_pid,
+            home_pid=home['pids']['meegotouchhome'], daemon_pid=launcher_pid)))
+    return states
 
 
 def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direct', launcher_pid=None):
@@ -258,13 +271,14 @@ def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direc
         resumed_state = launcher.validate_app_block(
             raw_block, 'notes', app_pid=int(pid), home_pid=home['pids']['meegotouchhome'],
             daemon_pid=launcher_pid)
-        # The adapter audit log is cumulative: compare the return-to-Home
-        # observation in this serial log with the re-tap history and require
-        # one fresh, positive, previously unseen invoker activation with no
-        # new application grant or application launch.
-        returned_state = returned_launcher_state(data, home, int(pid), launcher_pid)
-        activation = launcher.validate_reactivation(
-            returned_state, resumed_state, 'notes', app_pid=int(pid))
+        # The adapter audit log is cumulative: check the ordered immutable
+        # history across every keyboard observation in this audit period and
+        # require the re-tap to add exactly one previously unseen invoker
+        # activation with no new application grant or application launch.
+        history = keyboard_launcher_states(data, home, int(pid), launcher_pid)
+        activation = launcher.validate_audit_history(
+            history + [('resume', resumed_state)], 'notes',
+            app_pid=int(pid), reactivation='resume')
     if b'QT_IM_MODULE=MInputContext\n' not in block or b'N00_NOTES_INPUT_CONTEXT_MAPPED\n' not in block:
         raise ValueError('Notes input context missing after re-tap')
     rows = re.findall(rb'^N00_NOTES_TEXT_HEX ([A-F0-9]*)$', block, re.M)

@@ -154,27 +154,38 @@ class KeyboardTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         home = {'home_window':'00000010'}
-        duplicate = notes().replace(
-            b'N00_X11_CLIENTS 00000010,00000020\n',
-            b'N00_X11_CLIENTS 00000010,00000020,00000030\n', 1).replace(
-            b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n',
-            b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n'
-            b'N00_X11_WINDOW id=00000030 map=2 geometry=854x480+0+0 pid=400 class=6e6f746573004e6f74657300\n', 1)
-        with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
-            KEYBOARD.validate_notes(duplicate, home, good_frames)
+        expected_window = (b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 '
+                           b'pid=400 class=6e6f746573004e6f74657300\n')
+        # Different size, positive offset, negative x and negative y offsets
+        # are all counted before the expected-window geometry is checked.
+        for geometry in ('854x480+0+0', '864x480+-8+0', '864x480+0+-8'):
+            with self.subTest(geometry=geometry):
+                duplicate = notes().replace(
+                    b'N00_X11_CLIENTS 00000010,00000020\n',
+                    b'N00_X11_CLIENTS 00000010,00000020,00000030\n', 1).replace(
+                    expected_window,
+                    expected_window +
+                    f'N00_X11_WINDOW id=00000030 map=2 geometry={geometry} '
+                    'pid=400 class=6e6f746573004e6f74657300\n'.encode(), 1)
+                with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
+                    KEYBOARD.validate_notes(duplicate, home, good_frames)
         helper = notes().replace(
             b'N00_X11_INSPECT_OK\n',
-            b'N00_X11_WINDOW id=00000030 map=0 geometry=432x192+0+0 pid=400 class=6e6f746573004e6f74657300\nN00_X11_INSPECT_OK\n', 1)
+            b'N00_X11_WINDOW id=00000030 map=0 geometry=432x192+-8+0 pid=400 class=6e6f746573004e6f74657300\nN00_X11_INSPECT_OK\n', 1)
         self.assertEqual(KEYBOARD.validate_notes(helper, home, good_frames)['window'], '00000020')
         # The resume path counts mapped Notes windows, not just the expected
-        # size: a different-size duplicate is still a duplicate.
+        # size/offset: a different-size or negative-offset duplicate is still
+        # a duplicate, while an unmapped helper window remains valid.
         self.assertEqual(KEYBOARD.validate_resume(
             resume(mapped=[('00000020', 2)]), {}, 400, '00000020')['duplicate_windows'], 0)
-        with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
-            KEYBOARD.validate_resume(resume(mapped=[('00000020', 2), ('00000030', 2, '854x480+0+0')]),
-                                     {}, 400, '00000020')
+        for geometry in ('854x480+0+0', '864x480+-8+0', '864x480+0+-8'):
+            with self.subTest(resume_geometry=geometry):
+                with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
+                    KEYBOARD.validate_resume(
+                        resume(mapped=[('00000020', 2), ('00000030', 2, geometry)]),
+                        {}, 400, '00000020')
         self.assertEqual(KEYBOARD.validate_resume(
-            resume(mapped=[('00000020', 2), ('00000030', 0, '432x192+0+0')]),
+            resume(mapped=[('00000020', 2), ('00000030', 0, '432x192+-8+0')]),
             {}, 400, '00000020')['window'], '00000020')
 
     def test_portrait_crop_matches_native_rotation(self):

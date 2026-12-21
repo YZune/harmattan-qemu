@@ -392,6 +392,10 @@ def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=
         if notes_window is not None and window.decode() != notes_window:
             raise ValueError('Notes window changed during the Chinese Pinyin workflow')
         notes_window = window.decode()
+    if launcher_mode == 'original':
+        keyboard.launcher.validate_audit_history(
+            [(stage.decode(), launcher_stages[stage.decode()]) for stage, _ in blocks],
+            'notes', app_pid=int(notes_pid))
     if set(frames) != set(STAGES):
         raise ValueError('incomplete Chinese Pinyin frames')
 

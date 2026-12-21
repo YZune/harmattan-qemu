@@ -429,17 +429,21 @@ class ChinesePinyinTests(unittest.TestCase):
             with self.subTest(bad=bad[:60]):
                 with self.assertRaisesRegex(ValueError, 'X11 inspection incomplete'):
                     self.validate(bad, images)
-        duplicate = notes().replace(
-            b'N00_X11_CLIENTS 00000010,00000020\n'
-            b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n',
-            b'N00_X11_CLIENTS 00000010,00000020,00000030\n'
-            b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n'
-            b'N00_X11_WINDOW id=00000030 map=2 geometry=854x480+0+0 pid=400 class=6e6f746573004e6f74657300\n', 1)
-        with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
-            self.validate(duplicate, images)
+        base_block = (b'N00_X11_CLIENTS 00000010,00000020\n'
+                      b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n')
+        for geometry in ('854x480+0+0', '864x480+-8+0', '864x480+0+-8'):
+            with self.subTest(geometry=geometry):
+                duplicate = notes().replace(
+                    base_block,
+                    b'N00_X11_CLIENTS 00000010,00000020,00000030\n'
+                    b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n' +
+                    f'N00_X11_WINDOW id=00000030 map=2 geometry={geometry} '
+                    'pid=400 class=6e6f746573004e6f74657300\n'.encode(), 1)
+                with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
+                    self.validate(duplicate, images)
         helper = notes().replace(
             b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n',
-            b'N00_X11_WINDOW id=00000030 map=0 geometry=432x192+0+0 pid=400 class=6e6f746573004e6f74657300\n'
+            b'N00_X11_WINDOW id=00000030 map=0 geometry=432x192+-8+0 pid=400 class=6e6f746573004e6f74657300\n'
             b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n', 1)
         self.validate(helper, images)
         unmanaged = notes().replace(b'N00_X11_CLIENTS 00000010,00000020\n',

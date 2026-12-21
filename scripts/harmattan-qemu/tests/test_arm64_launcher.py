@@ -1505,6 +1505,40 @@ class ChineseOriginalNotesTests(unittest.TestCase):
             self.validate(chinese_serial(launcher_mode='direct'), launcher_mode='original',
                           launcher_pid=DAEMON_PID)
 
+    def test_original_audit_history_and_negative_offset_window_duplicates(self):
+        serial = chinese_serial()
+        app_line = app_event('notes').encode() + b'\n'
+        duplicate_grant = serial.replace(app_line, app_line * 2)
+        with self.assertRaisesRegex(ValueError, 'exactly one adapter app grant'):
+            self.validate(duplicate_grant, launcher_mode='original',
+                          launcher_pid=DAEMON_PID)
+        early_state = notes_state(
+            app_pid=APP_PID,
+            compat=[invoker_event(), app_event('notes'),
+                    invoker_event(RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaisesRegex(ValueError, 'unexpected launcher audit event before the re-tap'):
+            self.validate(chinese_serial(states={'saved': {'state': early_state}}),
+                          launcher_mode='original', launcher_pid=DAEMON_PID)
+        no_invoker = notes_state(app_pid=APP_PID, compat=[app_event('notes')])
+        with self.assertRaisesRegex(ValueError, 'no verified invoker credential request'):
+            self.validate(chinese_serial(states={'layout_zh': {'state': no_invoker}}),
+                          launcher_mode='original', launcher_pid=DAEMON_PID)
+        base = (b'N00_X11_CLIENTS 00000010,00000020\n'
+                b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=600 '
+                b'class=6e6f746573004e6f74657300\n')
+        for geometry in ('864x480+-8+0', '864x480+0+-8'):
+            with self.subTest(geometry=geometry):
+                duplicate = serial.replace(
+                    base,
+                    b'N00_X11_CLIENTS 00000010,00000020,00000030\n'
+                    b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=600 '
+                    b'class=6e6f746573004e6f74657300\n' +
+                    f'N00_X11_WINDOW id=00000030 map=2 geometry={geometry} pid=600 '
+                    'class=6e6f746573004e6f74657300\n'.encode(), 1)
+                with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
+                    self.validate(duplicate, launcher_mode='original',
+                                  launcher_pid=DAEMON_PID)
+
     def test_original_mode_requires_launcher_identity_in_each_stage(self):
         for stage in ('layout_en', 'saved', 'returned'):
             with self.subTest(stage=stage, case='missing'):

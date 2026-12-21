@@ -246,6 +246,43 @@ class NotesKeyboardMarkerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not managed'):
             self.validate(unmanaged)
 
+    def test_original_mode_audit_history_and_negative_offset_window_duplicates(self):
+        serial = T.keyboard_serial()
+        app_line = T.app_event('notes', T.APP_PID).encode() + b'\n'
+        duplicate_grant = serial.replace(app_line, app_line * 2)
+        with self.assertRaisesRegex(ValueError, 'exactly one adapter app grant'):
+            self.validate(duplicate_grant, launcher_mode='original',
+                          launcher_pid=T.DAEMON_PID)
+        early_state = T.notes_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaisesRegex(ValueError, 'unexpected launcher audit event before the re-tap'):
+            self.validate(T.keyboard_serial(states={'saved': {'state': early_state}}),
+                          launcher_mode='original', launcher_pid=T.DAEMON_PID)
+        no_invoker = T.notes_state(app_pid=T.APP_PID,
+                                   compat=[T.app_event('notes', T.APP_PID)])
+        with self.assertRaisesRegex(ValueError, 'no verified invoker credential request'):
+            self.validate(T.keyboard_serial(states={'returned': {'state': no_invoker}}),
+                          launcher_mode='original', launcher_pid=T.DAEMON_PID)
+        for geometry in ('864x480+-8+0', '864x480+0+-8', '854x480+0+0'):
+            with self.subTest(geometry=geometry):
+                duplicate = T.mutate_between(
+                    serial, *T.keyboard_segment('editor'),
+                    b'N00_X11_CLIENTS 00000010,00000020\n',
+                    b'N00_X11_CLIENTS 00000010,00000020,00000030\n')
+                duplicate = T.mutate_between(
+                    duplicate, *T.keyboard_segment('editor'),
+                    b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=600 '
+                    b'class=6e6f746573004e6f74657300\n',
+                    b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=600 '
+                    b'class=6e6f746573004e6f74657300\n' +
+                    f'N00_X11_WINDOW id=00000030 map=2 geometry={geometry} pid=600 '
+                    'class=6e6f746573004e6f74657300\n'.encode())
+                with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
+                    self.validate(duplicate, launcher_mode='original',
+                                  launcher_pid=T.DAEMON_PID)
+
 
 class MappedResumeWindowTests(unittest.TestCase):
     def run_resume(self, **kwargs):
@@ -255,7 +292,8 @@ class MappedResumeWindowTests(unittest.TestCase):
 
     def test_different_size_or_position_duplicate_mapped_notes_window_is_rejected(self):
         self.assertEqual(self.run_resume()['duplicate_windows'], 0)
-        for geometry in ('854x480+0+0', '864x480+8+0', '480x864+0+0'):
+        for geometry in ('854x480+0+0', '864x480+8+0', '480x864+0+0',
+                         '864x480+-8+0', '864x480+0+-8', '854x480+-8+0'):
             with self.subTest(geometry=geometry):
                 with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
                     self.run_resume(mapped=[('00000020', 2), ('00000030', 2, geometry)])
@@ -267,8 +305,13 @@ class MappedResumeWindowTests(unittest.TestCase):
     def test_unmapped_helper_windows_are_not_counted_but_single_window_geometry_is_verified(self):
         helper = self.run_resume(mapped=[('00000020', 2), ('00000030', 0, '432x192+0+0')])
         self.assertEqual(helper['window'], '00000020')
-        with self.assertRaisesRegex(ValueError, 'geometry'):
-            self.run_resume(mapped=[('00000020', 2, '854x480+0+0')])
+        negative_helper = self.run_resume(
+            mapped=[('00000020', 2), ('00000030', 0, '432x192+-8+0')])
+        self.assertEqual(negative_helper['window'], '00000020')
+        for geometry in ('854x480+0+0', '864x480+-8+0', '864x480+0+-8'):
+            with self.subTest(single_geometry=geometry):
+                with self.assertRaisesRegex(ValueError, 'geometry'):
+                    self.run_resume(mapped=[('00000020', 2, geometry)])
 
     def test_resume_x11_completion_marker_is_required_exactly_once(self):
         good = T.keyboard_serial() + T.keyboard_resume_stage()
@@ -282,147 +325,139 @@ class MappedResumeWindowTests(unittest.TestCase):
 
 
 class ReactivationHistoryTests(unittest.TestCase):
-    """The cumulative audit log must append one fresh invoker activation."""
+    """Immutable cross-observation comparison of invoker activation history."""
 
     @staticmethod
-    def before_and_after(app):
-        if app == 'calc':
-            before_state = T.calc_state(app_pid=T.APP_PID,
-                                        compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID)])
-            after_state = T.calc_state(
-                app_pid=T.APP_PID,
-                compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
-                        T.invoker_event(T.REOPEN_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
-            before = LAUNCHER.validate_state(before_state, app='calc', app_pid=T.APP_PID)
-            after = LAUNCHER.validate_state(after_state, app='calc', app_pid=T.APP_PID)
-            fresh = T.REOPEN_INVOKER_PID
-        else:
-            before = LAUNCHER.validate_state(
-                T.notes_state(app_pid=T.APP_PID), app='notes', app_pid=T.APP_PID)
-            after_state = T.notes_state(
-                app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID, T.RESUME_INVOKER_PID],
-                compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
-                        T.invoker_event(T.RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
-            after = LAUNCHER.validate_state(after_state, app='notes', app_pid=T.APP_PID)
-            fresh = T.RESUME_INVOKER_PID
-        return before, after, fresh
+    def fresh_pid(app):
+        return T.REOPEN_INVOKER_PID if app == 'calc' else T.RESUME_INVOKER_PID
 
-    def test_a_fresh_activation_is_accepted_for_both_apps(self):
+    def summary(self, app, *, invoker_pids, extra=(), cold_digest=True):
+        cold = (T.invoker_event(T.INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)
+                if cold_digest else T.invoker_event(T.INVOKER_PID))
+        if app == 'calc':
+            state = T.calc_state(
+                app_pid=T.APP_PID, invoker_pids=invoker_pids,
+                compat=[cold, T.app_event('calc', T.APP_PID), *extra])
+            return LAUNCHER.validate_state(state, app='calc', app_pid=T.APP_PID)
+        state = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=invoker_pids,
+            compat=[cold, T.app_event('notes', T.APP_PID), *extra])
+        return LAUNCHER.validate_state(state, app='notes', app_pid=T.APP_PID)
+
+    def test_live_to_exited_invoker_passes_for_both_apps(self):
         for app in ('calc', 'notes'):
             with self.subTest(app=app):
-                before, after, fresh = self.before_and_after(app)
-                result = LAUNCHER.validate_reactivation(before, after, app, app_pid=T.APP_PID)
+                fresh = self.fresh_pid(app)
+                stage = 'reopened' if app == 'calc' else 'resume'
+                cold = self.summary(app, invoker_pids=[T.INVOKER_PID])
+                live = self.summary(app, invoker_pids=[T.INVOKER_PID, fresh],
+                                    extra=[T.invoker_event(fresh, md5=LAUNCHER.INVOKER_MD5)])
+                exited = self.summary(app, invoker_pids=[T.INVOKER_PID],
+                                      extra=[T.invoker_event(fresh, md5=LAUNCHER.INVOKER_MD5)])
+                self.assertTrue(live['invoker_events'][-1]['live'])
+                self.assertFalse(exited['invoker_events'][-1]['live'])
+                activation = LAUNCHER.validate_audit_history(
+                    [('returned', cold), (stage, live), ('final', exited)],
+                    app, app_pid=T.APP_PID, reactivation=stage)
+                self.assertEqual(activation['invoker_pid'], fresh)
+                self.assertTrue(activation['live'])
+                # The direct helper also ignores the live sample: the cold
+                # invoker is live at returned and exited (digest retained) at
+                # the re-tap while the fresh activation is live.
+                cold_dead = self.summary(
+                    app, invoker_pids=[fresh],
+                    extra=[T.invoker_event(fresh, md5=LAUNCHER.INVOKER_MD5)])
+                result = LAUNCHER.validate_reactivation(cold, cold_dead, app, app_pid=T.APP_PID)
                 self.assertEqual(result['invoker_pid'], fresh)
-                self.assertEqual(result['previous_invoker_events'], 1)
+                self.assertTrue(result['live'])
 
-    def test_missing_repeated_stale_and_invalid_activation_events_are_rejected(self):
+    def test_added_or_tampered_audit_events_are_rejected(self):
         for app in ('calc', 'notes'):
-            before, after, fresh = self.before_and_after(app)
+            fresh = self.fresh_pid(app)
+            cold = self.summary(app, invoker_pids=[T.INVOKER_PID])
             with self.subTest(app=app, case='missing'):
-                same = {**after, 'invoker_events': list(before['invoker_events']),
-                        'compat_events': before['compat_events']}
                 with self.assertRaisesRegex(ValueError, 'exactly one new invoker'):
-                    LAUNCHER.validate_reactivation(before, same, app, app_pid=T.APP_PID)
-            with self.subTest(app=app, case='repeated-earlier-pid'):
-                repeated = list(after['invoker_events']) + [{
-                    'pid': T.INVOKER_PID, 'live': True, 'exe_md5': None}]
-                bad = {**after, 'invoker_events': repeated,
-                       'compat_events': after['compat_events'] + 1}
-                with self.assertRaises(ValueError):
-                    LAUNCHER.validate_reactivation(before, bad, app, app_pid=T.APP_PID)
-            with self.subTest(app=app, case='duplicate-new-event'):
-                duplicate = list(after['invoker_events']) + [after['invoker_events'][-1]]
-                bad = {**after, 'invoker_events': duplicate,
-                       'compat_events': after['compat_events'] + 1}
-                with self.assertRaises(ValueError):
-                    LAUNCHER.validate_reactivation(before, bad, app, app_pid=T.APP_PID)
-            with self.subTest(app=app, case='stale-history'):
-                stale = {**after, 'invoker_events': [after['invoker_events'][-1]]
-                         + before['invoker_events']}
+                    LAUNCHER.validate_reactivation(cold, cold, app, app_pid=T.APP_PID)
+            with self.subTest(app=app, case='extra-event'):
+                extra = self.summary(
+                    app, invoker_pids=[T.INVOKER_PID, fresh],
+                    extra=[T.invoker_event(fresh, md5=LAUNCHER.INVOKER_MD5),
+                           T.invoker_event(777, md5=LAUNCHER.INVOKER_MD5)])
+                with self.assertRaisesRegex(ValueError, 'exactly one new invoker'):
+                    LAUNCHER.validate_reactivation(cold, extra, app, app_pid=T.APP_PID)
+            with self.subTest(app=app, case='altered-cold-event-digest'):
+                # Both samples pass validate_state (live invoker without an
+                # audit digest is allowed), but the immutable audit changed.
+                after = self.summary(
+                    app, invoker_pids=[T.INVOKER_PID, fresh],
+                    extra=[T.invoker_event(fresh, md5=LAUNCHER.INVOKER_MD5)],
+                    cold_digest=False)
                 with self.assertRaisesRegex(ValueError, 'stale or reordered'):
-                    LAUNCHER.validate_reactivation(before, stale, app, app_pid=T.APP_PID)
-            for invalid in (0, -1, None, True):
-                with self.subTest(app=app, invalid=invalid):
-                    bad = {**after, 'invoker_events': before['invoker_events'] + [{
-                        'pid': invalid, 'live': False, 'exe_md5': LAUNCHER.INVOKER_MD5}]}
-                    with self.assertRaisesRegex(ValueError, 'positive PID'):
-                        LAUNCHER.validate_reactivation(before, bad, app, app_pid=T.APP_PID)
-            with self.subTest(app=app, case='pid-collides-with-app'):
-                collide = {**after, 'invoker_events': before['invoker_events'] + [{
-                    'pid': T.APP_PID, 'live': False, 'exe_md5': LAUNCHER.INVOKER_MD5}]}
-                with self.assertRaisesRegex(ValueError, 'collides'):
-                    LAUNCHER.validate_reactivation(before, collide, app, app_pid=T.APP_PID)
-            with self.subTest(app=app, case='new-application-grant'):
-                extra_grant = {**after, 'compat_events': after['compat_events'] + 1}
-                with self.assertRaisesRegex(ValueError, 'unexpected launcher audit events'):
-                    LAUNCHER.validate_reactivation(before, extra_grant, app, app_pid=T.APP_PID)
-            with self.subTest(app=app, case='new-application-process'):
-                extra_app = {**after, 'applications': {app: T.APP_PID, 'other': 777}}
-                with self.assertRaisesRegex(ValueError, 'different application|second instance'):
-                    LAUNCHER.validate_reactivation(before, extra_app, app, app_pid=T.APP_PID)
+                    LAUNCHER.validate_reactivation(cold, after, app, app_pid=T.APP_PID)
 
-    def test_notes_serial_must_show_a_new_invoker_event_after_retap(self):
-        serial = T.keyboard_serial()
-        good = KEYBOARD.validate_resume(serial + T.keyboard_resume_stage(), T.NOTES_HOME,
-                                        T.APP_PID, '00000020',
-                                        launcher_mode='original', launcher_pid=T.DAEMON_PID)
-        self.assertEqual(good['activation']['invoker_pid'], T.RESUME_INVOKER_PID)
-        # Missing event: the re-tap history still has only the cold launch event.
-        missing = T.keyboard_resume_stage(state=T.notes_state(app_pid=T.APP_PID))
-        with self.assertRaisesRegex(ValueError, 'exactly one new invoker'):
-            KEYBOARD.validate_resume(serial + missing, T.NOTES_HOME, T.APP_PID, '00000020',
-                                     launcher_mode='original', launcher_pid=T.DAEMON_PID)
-        # Repeated event: the cold invoker PID is appended again.
-        repeated_state = T.notes_state(
-            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID],
-            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
-                    T.invoker_event(T.INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
-        with self.assertRaises(ValueError):
-            KEYBOARD.validate_resume(serial + T.keyboard_resume_stage(state=repeated_state),
-                                     T.NOTES_HOME, T.APP_PID, '00000020',
-                                     launcher_mode='original', launcher_pid=T.DAEMON_PID)
-        # Stale history: the cold launch event is gone.
-        stale_state = T.notes_state(
-            app_pid=T.APP_PID, invoker_pids=[T.RESUME_INVOKER_PID],
-            compat=[T.invoker_event(T.RESUME_INVOKER_PID),
-                    T.app_event('notes', T.APP_PID)])
-        with self.assertRaisesRegex(ValueError, 'stale or reordered'):
-            KEYBOARD.validate_resume(serial + T.keyboard_resume_stage(state=stale_state),
-                                     T.NOTES_HOME, T.APP_PID, '00000020',
-                                     launcher_mode='original', launcher_pid=T.DAEMON_PID)
-        # Invalid PID: zero / negative activation PID with a pinned digest.
-        for value in (0, -1):
-            with self.subTest(value=value):
-                invalid_state = T.notes_state(
-                    app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID],
-                    compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
-                            f'N00_LAUNCHER_COMPAT event=invoker value={value} '
+    def test_invalid_pid_and_duplicate_grant_are_rejected_by_sample_validation(self):
+        for app, state_helper in (('calc', T.calc_state), ('notes', T.notes_state)):
+            with self.subTest(app=app, case='zero-pid'):
+                bad = state_helper(
+                    app_pid=T.APP_PID,
+                    compat=[T.invoker_event(T.INVOKER_PID), T.app_event(app, T.APP_PID),
+                            'N00_LAUNCHER_COMPAT event=invoker value=0 '
                             f'exe_md5={LAUNCHER.INVOKER_MD5}'])
                 with self.assertRaisesRegex(ValueError, 'not positive'):
-                    KEYBOARD.validate_resume(serial + T.keyboard_resume_stage(state=invalid_state),
-                                             T.NOTES_HOME, T.APP_PID, '00000020',
-                                             launcher_mode='original', launcher_pid=T.DAEMON_PID)
-        # A new application grant (same app PID repeated) is rejected too.
-        extra_grant_state = T.notes_state(
-            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID, T.RESUME_INVOKER_PID],
-            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
-                    T.invoker_event(T.RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
-                    T.app_event('notes', T.APP_PID)])
-        with self.assertRaisesRegex(ValueError, 'unexpected launcher audit events'):
-            KEYBOARD.validate_resume(serial + T.keyboard_resume_stage(state=extra_grant_state),
-                                     T.NOTES_HOME, T.APP_PID, '00000020',
-                                     launcher_mode='original', launcher_pid=T.DAEMON_PID)
+                    LAUNCHER.validate_state(bad, app=app, app_pid=T.APP_PID)
+            with self.subTest(app=app, case='negative-pid'):
+                bad = state_helper(
+                    app_pid=T.APP_PID,
+                    compat=[T.invoker_event(T.INVOKER_PID), T.app_event(app, T.APP_PID),
+                            'N00_LAUNCHER_COMPAT event=invoker value=-9 '
+                            f'exe_md5={LAUNCHER.INVOKER_MD5}'])
+                with self.assertRaisesRegex(ValueError, 'not positive'):
+                    LAUNCHER.validate_state(bad, app=app, app_pid=T.APP_PID)
+            with self.subTest(app=app, case='duplicate-grant'):
+                bad = state_helper(
+                    app_pid=T.APP_PID,
+                    compat=[T.invoker_event(T.INVOKER_PID), T.app_event(app, T.APP_PID),
+                            T.app_event(app, T.APP_PID)])
+                with self.assertRaisesRegex(ValueError, 'exactly one adapter app grant'):
+                    LAUNCHER.validate_state(bad, app=app, app_pid=T.APP_PID)
 
-    def test_calculator_serial_must_show_a_new_invoker_event_after_reopen(self):
-        good = T.CALC.validate_serial(T.calc_serial(), T.CALC_HOME,
-                                      launcher_mode='original', launcher_pid=T.DAEMON_PID)
-        self.assertEqual(good['reactivation']['invoker_pid'], T.REOPEN_INVOKER_PID)
+
+class CalculatorAuditHistoryTests(unittest.TestCase):
+    """Ordered cumulative Calculator audit history across all observations."""
+
+    def reopened_state(self, live, *, extra=(), compat=None):
+        fresh = T.REOPEN_INVOKER_PID
+        events = ([T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
+                   T.invoker_event(fresh, md5=LAUNCHER.INVOKER_MD5)]
+                  if compat is None else list(compat))
+        pids = [T.INVOKER_PID] + ([fresh] if live else [])
+        return T.calc_state(app_pid=T.APP_PID, invoker_pids=pids,
+                            compat=events + list(extra))
+
+    def validate(self, serial):
+        return T.CALC.validate_serial(serial, T.CALC_HOME, launcher_mode='original',
+                                      launcher_pid=T.DAEMON_PID)
+
+    def test_live_then_exited_reactivation_invoker_is_accepted(self):
+        serial = T.calc_serial(states={'reopened': {'state': self.reopened_state(True)},
+                                       'final': {'state': self.reopened_state(False)}})
+        result = self.validate(serial)
+        self.assertEqual(result['reactivation']['invoker_pid'], T.REOPEN_INVOKER_PID)
+        self.assertTrue(result['reactivation']['live'])
+        self.assertTrue(result['same_instance_resumed'])
+        # The per-sample live flags really do differ between the two stages;
+        # the immutable audit fields are what the cross-observation check uses.
+        self.assertNotEqual(result['launcher_stages']['final']['invoker_events'],
+                            result['launcher_stages']['reopened']['invoker_events'])
+        self.assertEqual(result['launcher_stages']['final']['invoker_events'][-1]['pid'],
+                         result['launcher_stages']['reopened']['invoker_events'][-1]['pid'])
+
+    def test_missing_repeated_and_invalid_activation_events_are_rejected(self):
         old_state = T.calc_state(app_pid=T.APP_PID)
         missing = T.calc_serial(states={'reopened': {'state': old_state},
                                         'final': {'state': old_state}})
         with self.assertRaisesRegex(ValueError, 'exactly one new invoker'):
-            T.CALC.validate_serial(missing, T.CALC_HOME, launcher_mode='original',
-                                   launcher_pid=T.DAEMON_PID)
+            self.validate(missing)
         repeated_state = T.calc_state(
             app_pid=T.APP_PID,
             compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
@@ -430,17 +465,7 @@ class ReactivationHistoryTests(unittest.TestCase):
         repeated = T.calc_serial(states={'reopened': {'state': repeated_state},
                                          'final': {'state': repeated_state}})
         with self.assertRaises(ValueError):
-            T.CALC.validate_serial(repeated, T.CALC_HOME, launcher_mode='original',
-                                   launcher_pid=T.DAEMON_PID)
-        stale_state = T.calc_state(
-            app_pid=T.APP_PID,
-            compat=[T.invoker_event(T.REOPEN_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
-                    T.app_event('calc', T.APP_PID)])
-        stale = T.calc_serial(states={'reopened': {'state': stale_state},
-                                      'final': {'state': stale_state}})
-        with self.assertRaisesRegex(ValueError, 'stale or reordered'):
-            T.CALC.validate_serial(stale, T.CALC_HOME, launcher_mode='original',
-                                   launcher_pid=T.DAEMON_PID)
+            self.validate(repeated)
         for value in (0, -1):
             with self.subTest(value=value):
                 invalid_state = T.calc_state(
@@ -449,29 +474,283 @@ class ReactivationHistoryTests(unittest.TestCase):
                             f'N00_LAUNCHER_COMPAT event=invoker value={value} '
                             f'exe_md5={LAUNCHER.INVOKER_MD5}'])
                 with self.assertRaisesRegex(ValueError, 'not positive'):
-                    T.CALC.validate_serial(
-                        T.calc_serial(states={'reopened': {'state': invalid_state},
-                                              'final': {'state': invalid_state}}),
-                        T.CALC_HOME, launcher_mode='original', launcher_pid=T.DAEMON_PID)
-        extra_grant_state = T.calc_state(
+                    self.validate(T.calc_serial(
+                        states={'reopened': {'state': invalid_state},
+                                'final': {'state': invalid_state}}))
+        stale_state = T.calc_state(
             app_pid=T.APP_PID,
-            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
-                    T.invoker_event(T.REOPEN_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
+            compat=[T.invoker_event(T.REOPEN_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
                     T.app_event('calc', T.APP_PID)])
-        with self.assertRaisesRegex(ValueError, 'unexpected launcher audit events'):
-            T.CALC.validate_serial(
-                T.calc_serial(states={'reopened': {'state': extra_grant_state},
-                                      'final': {'state': extra_grant_state}}),
-                T.CALC_HOME, launcher_mode='original', launcher_pid=T.DAEMON_PID)
-        # An extra activation after the final return to Home also fails.
-        extra_final = T.calc_serial(states={'final': {'state': T.calc_state(
+        with self.assertRaisesRegex(ValueError, 'lost or reordered'):
+            self.validate(T.calc_serial(states={'reopened': {'state': stale_state},
+                                                'final': {'state': stale_state}}))
+
+    def test_added_or_altered_audit_events_are_rejected(self):
+        fresh = T.REOPEN_INVOKER_PID
+        # An extra event after the final return to Home.
+        extra_final = T.calc_serial(states={'final': {'state': self.reopened_state(
+            False, extra=[T.invoker_event(777, md5=LAUNCHER.INVOKER_MD5)])}})
+        with self.assertRaisesRegex(ValueError, 'unexpected launcher audit event before the re-tap'):
+            self.validate(extra_final)
+        # Two new events at the re-tap instead of one.
+        two_new = self.reopened_state(False, extra=[T.invoker_event(778, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaisesRegex(ValueError, 'exactly one new invoker'):
+            self.validate(T.calc_serial(states={'reopened': {'state': two_new},
+                                                'final': {'state': two_new}}))
+        # The immutable audit differs for an otherwise valid sample: the cold
+        # invoker event records a digest only in the sum observation.
+        altered = T.calc_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
+                    T.app_event('calc', T.APP_PID)])
+        with self.assertRaisesRegex(ValueError, 'lost or reordered'):
+            self.validate(T.calc_serial(states={'sum': {'state': altered}}))
+        # Event order changed in a later observation.
+        reordered = T.calc_state(
+            app_pid=T.APP_PID,
+            compat=[T.app_event('calc', T.APP_PID), T.invoker_event(T.INVOKER_PID)])
+        with self.assertRaisesRegex(ValueError, 'lost or reordered'):
+            self.validate(T.calc_serial(states={'sum': {'state': reordered}}))
+        # The reopened activation records PID 778; final changes it to 779.
+        changed_final = T.calc_state(
             app_pid=T.APP_PID,
             compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
-                    T.invoker_event(T.REOPEN_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
-                    T.invoker_event(777, md5=LAUNCHER.INVOKER_MD5)])}})
-        with self.assertRaisesRegex(ValueError, 'unexpected invoker activation after the final'):
-            T.CALC.validate_serial(extra_final, T.CALC_HOME, launcher_mode='original',
-                                   launcher_pid=T.DAEMON_PID)
+                    T.invoker_event(779, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaisesRegex(ValueError, 'lost or reordered'):
+            self.validate(T.calc_serial(states={'final': {'state': changed_final}}))
+
+    def test_lost_history_and_pid_reappearance_are_rejected(self):
+        # Removing the cold invoker event breaks the per-sample invoker check.
+        no_invoker = T.calc_state(app_pid=T.APP_PID,
+                                  compat=[T.app_event('calc', T.APP_PID)])
+        with self.assertRaisesRegex(ValueError, 'no verified invoker credential request'):
+            self.validate(T.calc_serial(states={'returned': {'state': no_invoker}}))
+        # Replacing the cumulative history at returned is a lost/reordered history.
+        other = T.calc_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.REOPEN_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
+                    T.app_event('calc', T.APP_PID)])
+        with self.assertRaisesRegex(ValueError, 'lost or reordered'):
+            self.validate(T.calc_serial(states={'returned': {'state': other}}))
+        # The future re-tap PID is used in an earlier observation and then
+        # disappears at returned: the ordered history cannot shrink.
+        early = T.calc_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
+                    T.invoker_event(T.REOPEN_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaises(ValueError):
+            self.validate(T.calc_serial(states={'sum': {'state': early}}))
+        # The same PID stays in the history and is then offered again as "fresh".
+        with self.assertRaises(ValueError):
+            self.validate(T.calc_serial(states={
+                'sum': {'state': early}, 'returned': {'state': early},
+                'reopened': {'state': early}, 'final': {'state': early}}))
+
+    def test_initial_history_and_reopened_focus_are_still_strict(self):
+        # The first application observation must be exactly one invoker
+        # activation plus one app grant (a second event cannot hide from the
+        # initial history check even when validate_state accepts the sample).
+        extra_open = T.calc_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
+                    T.invoker_event(777, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaisesRegex(
+                ValueError, 'initial application observation must hold one invoker activation'):
+            self.validate(T.calc_serial(states={'opened': {'state': extra_open}}))
+        with self.assertRaisesRegex(ValueError, 'wrong foreground window after Calculator input'):
+            self.validate(T.calc_serial(states={
+                'reopened': {'active': T.CALC_HOME['home_window']}}))
+
+    def test_duplicate_app_grant_is_rejected_in_every_observation(self):
+        serial = T.calc_serial()
+        app_line = T.app_event('calc', T.APP_PID).encode() + b'\n'
+        duplicate = serial.replace(app_line, app_line * 2)
+        self.assertNotEqual(duplicate, serial)
+        with self.assertRaisesRegex(ValueError, 'exactly one adapter app grant'):
+            self.validate(duplicate)
+
+    def test_audit_period_resets_between_notes_and_calculator(self):
+        # Both validators ignore the other application's blocks; the Calculator
+        # period starts from the initial state with an emptyCompat audit list.
+        combined = T.keyboard_serial() + T.keyboard_resume_stage() + T.calc_serial()
+        self.assertEqual(self.validate(combined)['pid'], T.APP_PID)
+        self.assertEqual(T.calc_serial().count(b'N00_LAUNCHER_COMPAT'), 12)
+        # Audit events left from the Notes period must not appear in the
+        # Calculator audit period: its initial state must be event-free.
+        polluted = T.calc_serial(states={'before': {'state': T.initial_state(
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID)])}})
+        with self.assertRaisesRegex(ValueError, 'unexpected launcher adapter event before app launch'):
+            self.validate(polluted)
+        # A Notes grant in a Calculator observation is rejected as another app.
+        with self.assertRaisesRegex(ValueError, 'unexpected adapter grant for another application'):
+            self.validate(T.calc_serial(states={'opened': {'state': T.calc_state(
+                compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
+                        T.app_event('notes', T.APP_PID)])}}))
+
+
+class NotesAuditHistoryTests(unittest.TestCase):
+    """Ordered cumulative Notes audit history across keyboard + resume."""
+
+    def run_resume(self, serial=None, resume_state=None):
+        resume = (T.keyboard_resume_stage(state=resume_state)
+                  if resume_state is not None else T.keyboard_resume_stage())
+        return KEYBOARD.validate_resume(
+            (serial or T.keyboard_serial()) + resume, T.NOTES_HOME, T.APP_PID, '00000020',
+            launcher_mode='original', launcher_pid=T.DAEMON_PID)
+
+    def test_serial_must_show_a_fresh_activation_and_accepts_exited_evidence(self):
+        good = self.run_resume()
+        self.assertEqual(good['activation']['invoker_pid'], T.RESUME_INVOKER_PID)
+        self.assertTrue(good['activation']['live'])
+        with self.assertRaisesRegex(ValueError, 'exactly one new invoker'):
+            self.run_resume(resume_state=T.notes_state(app_pid=T.APP_PID))
+        repeated_state = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID],
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaises(ValueError):
+            self.run_resume(resume_state=repeated_state)
+        stale_state = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=[T.RESUME_INVOKER_PID],
+            compat=[T.invoker_event(T.RESUME_INVOKER_PID),
+                    T.app_event('notes', T.APP_PID)])
+        with self.assertRaisesRegex(ValueError, 'lost or reordered'):
+            self.run_resume(resume_state=stale_state)
+        for value in (0, -1):
+            with self.subTest(value=value):
+                invalid_state = T.notes_state(
+                    app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID],
+                    compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                            f'N00_LAUNCHER_COMPAT event=invoker value={value} '
+                            f'exe_md5={LAUNCHER.INVOKER_MD5}'])
+                with self.assertRaisesRegex(ValueError, 'not positive'):
+                    self.run_resume(resume_state=invalid_state)
+        extra_grant_state = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID, T.RESUME_INVOKER_PID],
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
+                    T.app_event('notes', T.APP_PID)])
+        with self.assertRaisesRegex(ValueError, 'exactly one adapter app grant'):
+            self.run_resume(resume_state=extra_grant_state)
+        # The activation invoker may exit after the re-tap with its pinned
+        # digest recorded; the fresh event is then a dead-process activation.
+        exited_state = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID],
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
+        exited = self.run_resume(resume_state=exited_state)
+        self.assertFalse(exited['activation']['live'])
+        self.assertEqual(exited['activation']['invoker_pid'], T.RESUME_INVOKER_PID)
+        # An exited invoker without the recorded pinned digest is not evidence.
+        no_digest_state = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID],
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.RESUME_INVOKER_PID)])
+        with self.assertRaisesRegex(ValueError, 'not a live invoker'):
+            self.run_resume(resume_state=no_digest_state)
+
+    def test_duplicate_grants_lost_history_and_pid_reappearance_are_rejected(self):
+        extra_empty = T.notes_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(777, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaisesRegex(
+                ValueError, 'initial application observation must hold one invoker activation'):
+            self.run_resume(serial=T.keyboard_serial(states={'empty': {'state': extra_empty}}))
+        app_line = T.app_event('notes', T.APP_PID).encode() + b'\n'
+        duplicate = T.keyboard_serial().replace(app_line, app_line * 2)
+        with self.assertRaisesRegex(ValueError, 'exactly one adapter app grant'):
+            self.run_resume(serial=duplicate)
+        resume_with_dup = T.keyboard_resume_stage().replace(app_line, app_line * 2)
+        with self.assertRaisesRegex(ValueError, 'exactly one adapter app grant'):
+            KEYBOARD.validate_resume(T.keyboard_serial() + resume_with_dup, T.NOTES_HOME,
+                                     T.APP_PID, '00000020', launcher_mode='original',
+                                     launcher_pid=T.DAEMON_PID)
+        # Remove the cold invoker event from the returned observation.
+        no_invoker = T.notes_state(app_pid=T.APP_PID,
+                                   compat=[T.app_event('notes', T.APP_PID)])
+        with self.assertRaisesRegex(ValueError, 'no verified invoker credential request'):
+            self.run_resume(serial=T.keyboard_serial(states={'returned': {'state': no_invoker}}))
+        # The future re-tap PID appears in an earlier observation, then the
+        # history is lost at returned: both the early addition and the shrink
+        # are outside the ordered cumulative history.
+        early = T.notes_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaises(ValueError):
+            self.run_resume(serial=T.keyboard_serial(states={'saved': {'state': early}}))
+        with self.assertRaises(ValueError):
+            self.run_resume(serial=T.keyboard_serial(states={
+                'saved': {'state': early}, 'again': {'state': early}}))
+        # The PID stays in history and is offered again as a "fresh" re-tap.
+        with self.assertRaises(ValueError):
+            self.run_resume(serial=T.keyboard_serial(states={
+                'saved': {'state': early}, 'again': {'state': early},
+                'returned': {'state': early}}))
+        # Extra invoker event appended at the re-tap (two new events).
+        two_new = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID, T.RESUME_INVOKER_PID],
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5),
+                    T.invoker_event(777, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaisesRegex(ValueError, 'exactly one new invoker'):
+            self.run_resume(resume_state=two_new)
+
+
+class CalculatorWindowTests(unittest.TestCase):
+    """Mapped Calculator windows are counted by PID/class before geometry."""
+
+    CALC_WINDOW = (b'N00_X11_WINDOW id=00a00002 map=2 geometry=864x480+0+0 '
+                   b'pid=600 class=63616c630043616c6300\n')
+    CALC_CLIENTS = b'N00_X11_CLIENTS 00800002,00a00002\n'
+
+    def reopened_with(self, extra_row=b'', clients=None):
+        serial = T.calc_serial()
+        if extra_row:
+            serial = T.mutate_between(serial, *T.calc_segment('reopened'),
+                                      self.CALC_WINDOW, extra_row + self.CALC_WINDOW)
+        if clients is not None:
+            serial = T.mutate_between(serial, *T.calc_segment('reopened'),
+                                      self.CALC_CLIENTS, clients)
+        return serial
+
+    def validate(self, serial):
+        return T.CALC.validate_serial(serial, T.CALC_HOME, launcher_mode='original',
+                                      launcher_pid=T.DAEMON_PID)
+
+    def test_second_mapped_calculator_window_is_rejected_for_any_geometry(self):
+        for geometry in ('854x480+0+0', '864x480+-8+0', '864x480+0+-8', '480x864+0+0'):
+            with self.subTest(geometry=geometry):
+                row = (f'N00_X11_WINDOW id=00b00002 map=2 geometry={geometry} '
+                       f'pid=600 class=63616c630043616c6300\n').encode()
+                serial = self.reopened_with(
+                    row, clients=b'N00_X11_CLIENTS 00800002,00b00002,00a00002\n')
+                with self.assertRaisesRegex(ValueError, 'duplicate Calculator window'):
+                    self.validate(serial)
+
+    def test_unmapped_helper_window_is_ignored(self):
+        row = (b'N00_X11_WINDOW id=00b00002 map=0 geometry=432x192+-8+0 '
+               b'pid=600 class=63616c630043616c6300\n')
+        result = self.validate(self.reopened_with(row))
+        self.assertTrue(result['same_instance_resumed'])
+        self.assertEqual(result['window'], '00a00002')
+
+    def test_single_wrong_geometry_and_unmanaged_window_are_rejected(self):
+        wrong = (b'N00_X11_WINDOW id=00a00002 map=2 geometry=854x480+0+0 '
+                 b'pid=600 class=63616c630043616c6300\n')
+        serial = T.mutate_between(T.calc_serial(), *T.calc_segment('reopened'),
+                                  self.CALC_WINDOW, wrong)
+        with self.assertRaisesRegex(ValueError, 'geometry changed'):
+            self.validate(serial)
+        unmanaged = self.reopened_with(clients=b'N00_X11_CLIENTS 00800002\n')
+        with self.assertRaisesRegex(ValueError, 'Calculator is not managed'):
+            self.validate(unmanaged)
+
+    def test_stacking_order_still_requires_the_calculator_window_topmost(self):
+        serial = self.reopened_with(clients=b'N00_X11_CLIENTS 00a00002,00800002\n')
+        with self.assertRaisesRegex(ValueError, 'wrong foreground window'):
+            self.validate(serial)
 
 
 if __name__ == '__main__':
