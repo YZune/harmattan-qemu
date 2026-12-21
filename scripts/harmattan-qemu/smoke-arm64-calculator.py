@@ -193,7 +193,8 @@ def validate_serial(data, home, *, launcher_mode='direct', launcher_pid=None):
         # invoker may be live at reopened and exited at final.
         result['reactivation'] = launcher.validate_audit_history(
             [(stage, launcher_stages[stage]) for stage in STAGES[1:]],
-            'calc', app_pid=int(app_pid), reactivation='reopened')
+            'calc', app_pid=int(app_pid), reactivation='reopened',
+            initial_live_invokers=launcher_stages['before']['invokers'])
         result['launcher_stages'] = launcher_stages
     return result
 

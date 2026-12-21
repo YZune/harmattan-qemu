@@ -278,6 +278,31 @@ def keyboard_launcher_states(data, home, notes_pid, launcher_pid):
     return states
 
 
+def startup_launcher_live_invokers(data, launcher_pid):
+    """Return the live invoker PIDs from the optional startup snapshot.
+
+    In the joint serial the launcher startup state block precedes the first
+    keyboard observation.  It has no application or audit event yet, so its
+    live invoker processes are not in any audit event history; seeding them
+    into the audit-period check prevents a re-tap from presenting one of
+    those already-running PIDs as a fresh activation.  Fixtures and direct
+    resume calls may omit the startup block, in which case there is nothing
+    to seed.
+    """
+    data = data.replace(b'\r', b'')
+    boundaries = [position for position in (
+        data.find(b'N00_KEYBOARD_BEGIN_'), data.find(b'N00_RESUME_BEGIN'),
+        data.find(b'N00_CALC_BEGIN_')) if position != -1]
+    prefix = data[:min(boundaries)] if boundaries else data
+    blocks = launcher.state_blocks(prefix)
+    if len(blocks) > 1:
+        raise ValueError('ambiguous launcher startup state before application observations')
+    if not blocks:
+        return []
+    startup = launcher.validate_state(blocks[0], initial=True, daemon_pid=launcher_pid)
+    return list(startup['invokers'])
+
+
 def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direct', launcher_pid=None):
     """Re-tapping the Notes icon at Home must raise the same original instance."""
     block = resume_block(data)
@@ -314,9 +339,11 @@ def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direc
         # require the re-tap to add exactly one previously unseen invoker
         # activation with no new application grant or application launch.
         history = keyboard_launcher_states(data, home, int(pid), launcher_pid)
+        initial_live = startup_launcher_live_invokers(data, launcher_pid)
         activation = launcher.validate_audit_history(
             history + [('resume', resumed_state)], 'notes',
-            app_pid=int(pid), reactivation='resume')
+            app_pid=int(pid), reactivation='resume',
+            initial_live_invokers=initial_live)
     if b'QT_IM_MODULE=MInputContext\n' not in block or b'N00_NOTES_INPUT_CONTEXT_MAPPED\n' not in block:
         raise ValueError('Notes input context missing after re-tap')
     rows = re.findall(rb'^N00_NOTES_TEXT_HEX ([A-F0-9]*)$', block, re.M)

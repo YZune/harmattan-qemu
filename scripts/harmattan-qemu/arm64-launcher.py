@@ -531,7 +531,8 @@ def validate_reactivation(before, after, app, *, app_pid):
             'previous_invoker_events': len(old_events)}
 
 
-def validate_audit_history(observations, app, *, app_pid, reactivation=None):
+def validate_audit_history(observations, app, *, app_pid, reactivation=None,
+                           initial_live_invokers=()):
     """Check ordered immutable audit history across one app audit period.
 
     ``observations`` is the ordered list of ``(label, summary)`` pairs for
@@ -545,6 +546,12 @@ def validate_audit_history(observations, app, *, app_pid, reactivation=None):
       prefix; new invoker events are allowed only at ``reactivation``, where
       exactly one previously unseen positive invoker PID may be appended;
     - any other added, removed, reordered or altered event fails.
+
+    ``initial_live_invokers`` are the invoker-role process PIDs that were
+    already alive in the initial snapshot of this audit period (the pre-tap
+    state validated with ``validate_state(initial=True)``).  They carry no
+    audit event yet, but a re-tap must not present one of them as a fresh
+    activation: the PID is already in the earlier live set.
 
     ``live`` changes are ignored here; each summary was validated separately.
     Returns the activation record for the ``reactivation`` label, else None.
@@ -565,6 +572,10 @@ def validate_audit_history(observations, app, *, app_pid, reactivation=None):
     previous = None
     seen_invokers = set()
     seen_live_invokers = set()
+    for pid in initial_live_invokers:
+        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+            raise ValueError('invalid initial live invoker PID for launcher audit history')
+        seen_live_invokers.add(pid)
     activation = None
     for label, summary in observations:
         if summary.get('applications') != {app: app_pid}:

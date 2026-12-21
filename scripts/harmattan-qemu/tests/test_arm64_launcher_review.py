@@ -670,6 +670,36 @@ class CalculatorAuditHistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'collides with the Home process'):
             self.validate(T.calc_serial(states={'opened': {'state': home_as_live_invoker}}))
 
+    def test_initial_before_live_invoker_pid_cannot_become_fresh_retap(self):
+        # The audit period's initial snapshot can already hold a live invoker
+        # process with no audit event yet.  Its PID must be in the earlier
+        # live set, so a re-tap cannot present it as a fresh activation.
+        def validate_before(pid):
+            before = T.initial_state(include_invoker=True, invoker_pids=[pid])
+            return self.validate(T.calc_serial(states={'before': {'state': before}}))
+
+        with self.assertRaisesRegex(ValueError, 'was live earlier'):
+            validate_before(T.REOPEN_INVOKER_PID)
+        # Control: a different invoker that was live at 'before' and never
+        # reused does not block the genuine fresh re-tap.
+        result = validate_before(T.INVOKER_PID + 1000)
+        self.assertEqual(result['reactivation']['invoker_pid'], T.REOPEN_INVOKER_PID)
+        self.assertFalse(result['reactivation']['live'])
+
+    def test_notes_startup_live_pid_does_not_leak_across_the_reset(self):
+        start = T.initial_state(include_invoker=True,
+                                invoker_pids=[T.REOPEN_INVOKER_PID]) + b'\n'
+        startup = T.LAUNCHER.validate_start(start)
+        notes_log = start + T.keyboard_serial() + T.keyboard_resume_stage()
+        notes = KEYBOARD.validate_resume(
+            notes_log, T.NOTES_HOME, T.APP_PID, '00000020',
+            launcher_mode='original', launcher_pid=startup['daemon_pid'])
+        self.assertEqual(notes['activation']['invoker_pid'], T.RESUME_INVOKER_PID)
+        # The Notes-period startup PID is not carried into Calculator's new
+        # audit period, whose own initial snapshot is the empty 'before' state.
+        result = self.validate(notes_log + T.calc_serial())
+        self.assertEqual(result['reactivation']['invoker_pid'], T.REOPEN_INVOKER_PID)
+
     def test_duplicate_app_grant_is_rejected_in_every_observation(self):
         serial = T.calc_serial()
         app_line = T.app_event('calc', T.APP_PID).encode() + b'\n'
@@ -775,6 +805,25 @@ class NotesAuditHistoryTests(unittest.TestCase):
                     T.invoker_event(T.HOME_PID)])
         with self.assertRaisesRegex(ValueError, 'collides with the Home process'):
             self.run_resume(resume_state=home_as_live_invoker)
+
+    def test_startup_live_invoker_pid_cannot_become_fresh_retap(self):
+        # The launcher startup snapshot precedes the keyboard observations and
+        # has no app or audit event; its live invoker PIDs seed the period.
+        def validate_with_startup(pid):
+            start = T.initial_state(include_invoker=True, invoker_pids=[pid]) + b'\n'
+            startup = T.LAUNCHER.validate_start(start)
+            log = start + T.keyboard_serial() + T.keyboard_resume_stage()
+            return KEYBOARD.validate_resume(
+                log, T.NOTES_HOME, T.APP_PID, '00000020',
+                launcher_mode='original', launcher_pid=startup['daemon_pid'])
+
+        with self.assertRaisesRegex(ValueError, 'was live earlier'):
+            validate_with_startup(T.RESUME_INVOKER_PID)
+        # Control: another invoker live at startup is allowed when the re-tap
+        # uses a genuinely fresh PID, and the activation can still exit later.
+        result = validate_with_startup(T.INVOKER_PID + 1000)
+        self.assertEqual(result['activation']['invoker_pid'], T.RESUME_INVOKER_PID)
+        self.assertTrue(result['activation']['live'])
 
     def test_duplicate_grants_lost_history_and_pid_reappearance_are_rejected(self):
         extra_empty = T.notes_state(
