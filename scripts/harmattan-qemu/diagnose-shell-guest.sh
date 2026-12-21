@@ -59,6 +59,14 @@ case ${N00_UI_CHINESE:-0} in
         ;;
     *) echo 'Invalid Chinese mode' >&2; exit 2 ;;
 esac
+case ${N00_UI_LAUNCHER:-direct} in
+    direct) ;;
+    original)
+        test -f /tmp/n00-ui-helpers/launcher-guest.sh
+        . /tmp/n00-ui-helpers/launcher-guest.sh
+        ;;
+    *) echo 'Invalid original launcher mode' >&2; exit 2 ;;
+esac
 ulimit -l unlimited
 
 mount_original_media() {
@@ -397,6 +405,7 @@ case ${1:-} in
         if [ "${N00_UI_CLOCK_SYNC:-0}" = 1 ]; then start_heartbeat; fi
         mkdir -p /tmp/.X11-unix /var/log /var/lib/dbus /var/run/dbus
         chmod 1777 /tmp /var/run
+        if [ "${N00_UI_LAUNCHER:-direct}" = original ]; then prepare_original_launcher; fi
         chown root:messagebus /usr/lib/dbus-1.0/dbus-daemon-launch-helper
         chmod 4750 /usr/lib/dbus-1.0/dbus-daemon-launch-helper
         modprobe kfgles2
@@ -560,7 +569,13 @@ case ${1:-} in
         test -z "$(pidof notes 2>/dev/null || true)"
         ;;
     keyboard-inspect)
+        # Call the inspector directly (not as an `if` condition) so its own
+        # `set -e` stays active, and keep the explicit X11 status propagation
+        # inside inspect_keyboard_notes.  The wrapper still reports the
+        # non-zero status because the serial command prints `$?` after us.
         inspect_keyboard_notes
+        if [ "${N00_UI_LAUNCHER:-direct}" = original ]; then report_launcher_state; fi
+        exit 0
         ;;
     keyboard-cpu)
         perl -e 'for $f ("/proc/stat", "/proc/uptime", glob("/proc/[0-9]*/stat")) { if (open(my $h, "<", $f)) { print "$f ", scalar(<$h>); close $h; } }'
@@ -576,6 +591,10 @@ case ${1:-} in
     chinese-cleanup)
         test "${N00_UI_CHINESE:-0}" = 1
         chinese_gconf_cleanup
+        ;;
+    launcher-start)
+        start_original_launcher
+        report_launcher_state
         ;;
     home|home-start)
         # Same no-weather/raster choices as the established hybrid UI path.
@@ -634,7 +653,7 @@ case ${1:-} in
             printf '\nN00_SHELL_LOG /tmp/n00-shell-sysuid.log\n'
             tail -160 /tmp/n00-shell-sysuid.log
         fi
-        for file in /tmp/n00-shell-iphb.log /tmp/n00-shell-input-method.log /tmp/n00-shell-system-dbus.log /tmp/n00-shell-session-dbus.log /tmp/n00-media-aegis.log /tmp/n00-media-miner.log /tmp/n00-shell-theme.log /tmp/n00-shell-compositor.log /tmp/n00-shell-home.log /var/log/Xorg.9.log; do
+        for file in /tmp/n00-shell-iphb.log /tmp/n00-shell-input-method.log /tmp/n00-shell-system-dbus.log /tmp/n00-shell-session-dbus.log /tmp/n00-media-aegis.log /tmp/n00-media-miner.log /tmp/n00-shell-theme.log /tmp/n00-shell-compositor.log /tmp/n00-shell-home.log /tmp/n00-shell-launcher.log /var/log/Xorg.9.log; do
             printf '\nN00_SHELL_LOG %s\n' "$file"
             tail -200 "$file" 2>/dev/null || true
         done
@@ -678,12 +697,17 @@ case ${1:-} in
             case "$file" in *.desktop) cat "$file" ;; esac
         done
         head -4 /usr/bin/invoker
+        md5sum /usr/bin/invoker
         ids=$(pidof calc 2>/dev/null || true)
         printf 'N00_CALCULATOR_PROCESS %s\n' "${ids:-absent}"
         for id in $ids; do
             sed -n '1,8p' "/proc/$id/status"
             readlink "/proc/$id/exe"
             md5sum "/proc/$id/exe"
+            printf 'N00_CALCULATOR_CMDLINE '
+            tr '\000' ' ' < "/proc/$id/cmdline"
+            printf '\n'
+            tr '\000' '\n' < "/proc/$id/environ" | grep -E '^(QT_GRAPHICSSYSTEM|M_FORCE_LOCAL_THEME|LD_PRELOAD)=' || true
         done
         ps axw
         tail -120 /tmp/n00-shell-home.log
@@ -697,6 +721,19 @@ case ${1:-} in
             printf 'N00_HEARTBEAT_RUNTIME_END\n'
         fi
         report_clock "calculator-$2"
+        if [ "${N00_UI_LAUNCHER:-direct}" = original ]; then report_launcher_state; fi
+        if [ "${N00_UI_LAUNCHER:-direct}" = original ]; then
+            printf '\nN00_LAUNCHER_DBUS_BEGIN\n'
+            env DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/n00-shell-session-bus \
+                dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+                /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>&1 |
+                grep -E 'com\.nokia|calc|notes' || true
+            printf 'N00_LAUNCHER_DBUS_OWNER '
+            env DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/n00-shell-session-bus \
+                dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+                /org/freedesktop/DBus org.freedesktop.DBus.GetNameOwner string:com.nokia.calc 2>&1 | tr '\n' ' '
+            printf '\nN00_LAUNCHER_DBUS_END\n'
+        fi
         ;;
     *) echo 'Expected bootstrap, theme, compositor, home, settled or final' >&2; exit 2 ;;
 esac

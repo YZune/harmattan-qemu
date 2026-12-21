@@ -1,0 +1,662 @@
+{
+ "date": "2026-12-21",
+ "status": "ACCEPTED — the original PR1.3 invoker/applauncherd/M Booster chain is restored as an opt-in mode for Calculator and Notes. Fourth-review evidence (run.fQaCZH: PASS: original keyboard, Notes, Calculator transitions and GPU; run.S33vGl: Chinese Sogou Pinyin PASS; run.v2QXDr: Calculator workflow PASS; run.vcyim2: default direct usability PASS) re-validates identity, functional, pixel, keyboard, single-instance resume, transition-motion and the hardened profile/X11/window/stacking/audit-history gates, including invoker PIDs already live in each period's initial snapshot. Persistent profiles are refused for the original launcher.",
+ "review_base_commit": "a041c6e66545cb4109270250149bc3cd44a01c99",
+ "base_commit": "2416d43319933428680c7528d65de538b1190f39",
+ "scope": "Opt-in original PR1.3 invoker/applauncherd/M Booster launch chain for Calculator and Notes: QEMU-only credential adapter, strict chain identity, full Calculator workflow (cold open, 2+3=5, return, same-instance resume via the original single-instance plugin, final return), Notes keyboard input (English and Chinese Pinyin), Notes same-instance re-tap resume, mapped Notes and Calculator window counting by PID/class before geometry (including signed/negative offsets), managed Notes stacking order (Notes above Home while active; Home above Notes at returned; input-method window allowed above Notes), exactly-once app grants and ordered immutable audit history across each application audit period (a verified live→exited invoker is accepted by comparing PID/order/exe_md5; each sample still validates live process identity and exited-invoker evidence; a re-tap PID must never have been live earlier in the period — including invoker processes already live in the period's initial snapshot (Notes launcher startup, Calculator before) — and Home, app, daemon and booster PIDs are excluded), and original-mode keyboard and Calculator transition motion with the existing display-handoff adaptation. The original launcher refuses persistent user profiles before opening them. Paired performance, shared theme and splash remain out of scope.",
+ "current_limitations": [
+  "Paired READY / cold-start / warm-resume performance timings are not collected (paired_performance = NOT RUN).",
+  "Shared theme (PR 2.2) and splash/animation handoff (PR 2.3) are out of scope; the original splash stays off and the snapshot-local Exec lines drop the stock --splash arguments.",
+  "Validated only for Calculator and Notes in original mode; E-booster applications, --type=e, other applications, physical display/input and non-snapshot use are not covered.",
+  "Persistent profiles are refused for the original launcher: they are not a supported way to keep original-launcher state.",
+  "All evidence is QEMU; it is not a physical-device acceptance claim."
+ ],
+ "review": {
+  "pull_request": "https://github.com/YZune/harmattan-qemu/pull/43#pullrequestreview-6433900119",
+  "reviewed_commit": "4817812db34449cb75e2ae47f7f2827b91d49ec3",
+  "findings": {
+   "P1-persistent-profile": "FIXED — the shell launcher and Python controller reject HARMATTAN_UI_LAUNCHER=original with HARMATTAN_USER_PROFILE before opening or creating a profile/run directory; lock screen off/on both rejected; host regression asserts the profile tree and workspace are untouched.",
+   "P1-x11-inspector-failure": "FIXED — keyboard-inspect calls inspect_keyboard_notes directly (no if-condition set -e suppression), inspect_keyboard_notes explicitly returns the X11 status (17) before the database read, and English/Chinese/resume validators require exactly one N00_X11_INSPECT_OK per observation; a stub harness runs the real guest shell code with the inspector exiting 17 after a partial report while the database helper would succeed.",
+   "P2-fresh-invoker-activation": "FIXED — Notes and Calculator validators compare the cumulative invoker history at return-to-Home with the re-tap history; exactly one new invoker event is required with a positive, previously unseen PID and unchanged application PID, window and single app grant. Missing, repeated, stale, invalid-PID and extra-grant cases are rejected for both apps.",
+   "P2-mapped-notes-window-count": "FIXED — mapped Notes windows are enumerated by PID/class before any geometry filter; exactly one mapped, managed Notes window is required per observation, then its ID, 864x480 geometry and foreground state are checked. A different-size/position duplicate is rejected; unmapped helper windows are ignored.",
+   "P3-documentation-sync": "FIXED — README, building and architecture (English and Chinese) no longer describe the launcher as a blocked draft and state the profile restriction; this record separates historical_experiments from current checks and current_limitations."
+  },
+  "follow_up": "Round-1 findings were fixed in b29ffd2 (code/tests) and d408707 (docs); see review_round2, review_round3 and review_round4 for later re-reviews of d408707, 6cd089c and a041c6e.",
+  "status": "Addressed in b29ffd2 (code/tests) and d408707 (docs; confirmed effective by reviewer)."
+ },
+ "review_round2": {
+  "pull_request": "https://github.com/YZune/harmattan-qemu/pull/43#pullrequestreview-6434926992",
+  "reviewed_commit": "d408707947fd4aad160e624310f7af2fad77e460",
+  "summary": "Four P2 findings reproduced on copies of real guest logs; normal guest runs passed. All four fixed with host replay and negative regressions; the two previous P1 fixes were confirmed effective by the reviewer.",
+  "findings": {
+   "P2-negative-offset-notes-windows": "FIXED — mapped_application_window() counts every N00_X11_WINDOW row with map=2, the Notes PID and WM_CLASS using a signed-offset geometry pattern ([0-9]+x[0-9]+\\+-?[0-9]+\\+-?[0-9]+), before any geometry filter. Resume and Chinese/English observations reject a second managed mapped XID at 864x480+-8+0 or 864x480+0+-8, then verify the sole window ID, 864x480+0+0 geometry, client-list management and foreground state; map=0 helper windows remain ignored.",
+   "P2-live-to-exited-invoker": "FIXED — cross-observation checks compare immutable audit fields (event, name, value, exe_md5) via audit_history()/validate_audit_history() and ignore the per-sample live flag; each sample still validates live invoker process identity (exe, md5, parent) and exited invoker pinned-digest evidence. A replay where the activation invoker is live at reopened and exits by final now passes; added or altered events and tampered digests fail.",
+   "P2-audit-history-and-one-app-grant": "FIXED — validate_state requires exactly one matching event=app grant per application sample; validate_audit_history() checks the ordered immutable list across every observation of the audit period (English keyboard + resume for Notes; Calculator opened..final after the keyboard period is cleared): first observation exactly one invoker + one grant, exact ordered prefix at each later step, only the re-tap adds one invoker with a PID never seen in that period. Duplicate grants, lost/reordered history, a PID that appears earlier then disappears, and a reappearing PID all fail; audit reset between Notes and Calculator is tested.",
+   "P2-calculator-second-window": "FIXED — Calculator validation now uses the shared mapped_application_window() helper with the calc WM_CLASS: all mapped Calculator windows for the PID are counted before geometry. A second managed map=2 XID at 854x480+0+0, 864x480+-8+0, 864x480+0+-8 or 480x864+0+0 is rejected while the original XID stays focused/topmost; single wrong geometry, unmanaged windows and bad stacking still fail; map=0 helpers are ignored."
+  },
+  "status": "Addressed in a3357a8 (code/tests) and 6cd089c (docs); the reviewer confirmed all four reproductions now behave as expected in review 6442224652."
+ },
+ "review_round3": {
+  "pull_request": "https://github.com/YZune/harmattan-qemu/pull/43#pullrequestreview-6442224652",
+  "reviewed_commit": "6cd089c742a22e36f840b04622c68ac64f09bc74",
+  "summary": "Two P2 validation gaps and one P3 evidence-record error reported on 6cd089c. The reviewer confirmed the four previous reproductions behave as expected and re-ran the host suite and all four headless diagnostics successfully. All three findings fixed with host replay and negative regressions; the source digest record is regenerated from the final validated revision.",
+  "findings": {
+   "P2-reactivation-live-pid-and-home": "FIXED — validate_audit_history() now tracks live invoker process PIDs (summary[\"invokers\"]) from earlier observations alongside the audit event PIDs: a re-tap activation PID already present in either set is rejected (re-tap reused an invoker PID that was live earlier in the audit period), even when its first audit event appears only at the re-tap. validate_reactivation() applies the same earlier-live check. validate_state() now rejects any invoker event whose PID equals the known Home PID (launcher adapter invoker PID collides with the Home process) for both live processes and dead digest-bearing events; summaries carry home_pid and the reserved collision set includes it. An invoker first seen at the re-tap may still exit before the next sample. Regressions for both apps cover an earlier live process record, a Home PID used as a dead invoker with the pinned digest, and a Home PID used as a live invoker.",
+   "P2-notes-stacking-order": "FIXED — validate_notes_stacking() reads the single N00_X11_CLIENTS list (inspector _NET_CLIENT_LIST_STACKING order, bottom to top) and requires Notes above Home while Notes is active and Home above Notes at returned; the input-method window may remain above Notes while typing. It is called by English validate_notes, Chinese validate_notes, original and direct validate_resume, so an unchanged active XID with only Home/Notes swapped in the managed list is rejected. Regressions swap only the stacking order for every stage of the English and Chinese observations and for both original and direct resume; a mapped IME window above Notes is accepted.",
+   "P3-source-sha256-refresh": "FIXED — all 16 source_sha256 entries were regenerated from the final validated revision (after the code and test edits) and each one was verified against the committed file blob; arm64-keyboard.py now matches the committed content."
+  },
+  "status": "Addressed in 0af1713 (code/tests) and a041c6e (docs); the reviewer confirmed the Notes stacking checks and all 16 source hashes in review 6443297643 and reported the remaining initial-snapshot P2 gap."
+ },
+ "review_round4": {
+  "pull_request": "https://github.com/YZune/harmattan-qemu/pull/43#pullrequestreview-6443297643",
+  "reviewed_commit": "a041c6e66545cb4109270250149bc3cd44a01c99",
+  "summary": "One P2 initial-snapshot live-invoker gap and one P3 adapter evidence reference reported on a041c6e. The reviewer replayed 45 negative cases (all rejected), re-verified all 16 source hashes and passed the host suite and all four headless diagnostics. Both findings fixed; the independent replay script passes 4/4 and equivalent repo regressions were added.",
+  "findings": {
+   "P2-initial-live-invoker-history": "FIXED — validate_audit_history(..., initial_live_invokers=()) seeds seen_live_invokers from the initial snapshot of the audit period. Calculator passes launcher_stages[\"before\"][\"invokers\"]; Notes validate_resume validates the optional launcher startup state block that precedes the first application observation (startup_launcher_live_invokers()) and passes its live invoker process PIDs. A re-tap activation PID already live in that initial snapshot (with no audit event yet, even after disappearing from intermediate process lists) is rejected with \"re-tap reused an invoker PID that was live earlier in the audit period\". Genuine fresh re-tap, verified live→exited invoker, earlier-observation live PID, Home-PID and process identity exclusions are retained; the Notes→Calculator audit reset is intact (Calculator seeds only from its own before state, not from the Notes startup snapshot). The unmodified extracted/review43d.ZiEMdC/replay-initial-invoker.py now passes 4/4 (two positive controls, two previously missing ValueError negatives); repo regressions cover both apps plus a cross-period reset control.",
+   "P3-adapter-forwarding-reference": "FIXED — checks.adapter_forwarding.note now cites the final fourth-review original-mode evidence runs (run.fQaCZH English joint, run.S33vGl Chinese Pinyin, run.v2QXDr Calculator) for adapter payload sha256 5488138d223e74dc55f5717af981047c0e26b92fac81c8ab9ece10867eaa0667; earlier runs (run.r2Sw2D/run.nEcfFp/run.2Txk23 from the third-review round and run.uMbIT1/run.Nq0uGa from the first post-review round) are identified as historical and recorded under historical_experiments. The digest was re-read from the fourth-review artifacts and is unchanged. All 16 source_sha256 entries were regenerated after the final code/test edits and verified against the committed blobs."
+  }
+ },
+ "host": {
+  "os": "macOS 27.2.1",
+  "architecture": "arm64",
+  "cpu": "Apple M5 Max",
+  "python": "3.12.16",
+  "compiler": "Apple clang 21.0.0 (clang-2100.4.1.1)"
+ },
+ "source_sha256": {
+  "scripts/harmattan-qemu/arm64-launcher.py": "de033c252f13ada1ef007bf0e4cd96c12df3044adb4ad174c4b3f07123f68da2",
+  "scripts/harmattan-qemu/launcher-guest.sh": "39ed7943331012103d6a89674c48af9cd101274f90eacbd993f718a346edaba2",
+  "scripts/harmattan-qemu/launcher-compat-guest.c": "7c48a3c4eff3177d8d74fe997d28021420236c0ee85231be38676ba31c6bda8b",
+  "scripts/harmattan-qemu/build-launcher-compat.sh": "415825071a23d4f5c2076b5dddc2804dbbb5b59312a0bb99eb4641552208314c",
+  "scripts/harmattan-qemu/diagnose-shell-guest.sh": "7f209cf7b7d90d6443eaff6d0478d89824c1f2a95bc66ed287f5d1a6e04bc4c4",
+  "scripts/harmattan-qemu/diagnose-arm64-shell.py": "fe4f8fd6757b4d5f4c91ce6b8e8b348972c839a95da5c30cea8c49ae9cfee317",
+  "scripts/harmattan-qemu/smoke-arm64-calculator.py": "35ce1a0fb8eac2be6a83a061ab877ae88bcee1c52718abcca168af331eb8668b",
+  "scripts/harmattan-qemu/arm64-keyboard.py": "f978a990766e8ad35d59262b1c8f549b1aeed19779128f2eeec67f57646d6be1",
+  "scripts/harmattan-qemu/arm64-chinese.py": "58b415ac001019cf9af8379f5a9403f0329193f560671d5e85a3c814802a781b",
+  "scripts/harmattan-qemu/run-arm64-ui.sh": "372d93dd31a86b40a401d169661b8bd9f63c383c1778e57e45b16e6a81b848d7",
+  "scripts/harmattan-qemu/tests/test_arm64_launcher.py": "c78c75754b61b8c9c5e5d26c8c0fd8292828ef43b39959eb248a2856f3398aba",
+  "scripts/harmattan-qemu/prebuilt-helpers.py": "dac1e6d30e7ea636f566b0150e3683201ed72d182b292f8b2760ab9fcf864560",
+  "scripts/harmattan-qemu/input-method-guest.sh": "641bf5c6a17b400c895315e4c625aa903b4bc0574674ac6a366e69b12b8487ce",
+  "scripts/harmattan-qemu/tests/test_arm64_keyboard.py": "5aca90f0283883c91a0c089b534cd11687570e9d8ef72a58070bb0299884374a",
+  "scripts/harmattan-qemu/tests/test_arm64_chinese.py": "0b8a0d013f1cea4977e0023a68787ee807074629b1dea2e0c7cdd3a7f37d9268",
+  "scripts/harmattan-qemu/tests/test_arm64_launcher_review.py": "71c68132135a3cdfc4699402a6c38dcfc5f156dfbd490e12259c91c39b537afb"
+ },
+ "adapter": {
+  "path": "scripts/harmattan-qemu/launcher-compat-guest.c",
+  "guest_path": "/tmp/n00-ui-helpers/n00-launcher-compat.so",
+  "sha256": "5488138d223e74dc55f5717af981047c0e26b92fac81c8ab9ece10867eaa0667",
+  "scope": "LD_PRELOAD into applauncherd; same-UID /usr/bin/invoker peer verification; allows /usr/bin/calc and /usr/bin/notes only; logs invoker/app grants and the invoker exe digest; after confirmation the inherited adapter forwards every further creds_* call to the real libcreds; additionally interposes the MTheme constructor entry points to map RemoteTheme to LocalTheme for the prewarmed-MApplication reuse path; not an Aegis replacement"
+ },
+ "adaptations": [
+  "Four snapshot-local Exec lines gain -local-theme only (calc.desktop, com.nokia.calc.service, notes.desktop, com.nokia.notes.service); -graphicssystem raster is NOT passed in the Exec arguments. QT_GRAPHICSSYSTEM=raster/M_FORCE_LOCAL_THEME=1 stay in the applauncherd environment, so MComponentCache reuses the prewarmed MApplication (a -graphicssystem argument is treated as an extra parameter and would recreate the QApplication, losing QtDBus dispatch and the prewarmed input context).",
+  "calc.desktop gets --single-instance --wait-term and its X-Maemo-Service line is removed in the snapshot, so Home executes invoker -> single-instance plugin (_NET_ACTIVE_WINDOW) raises the existing Calculator window instead of the MApplication D-Bus launch call (NoReply in the boosted process).",
+  "notes.desktop and the notes service Exec get -showWindow because D-Bus openNote activation through the chain did not bring up the Notes window. notes.desktop also gets --single-instance --wait-term and loses X-Maemo-Method (experiment; keyboard still blocked).",
+  "The adapter records exe_md5 on the invoker audit line; a dead invoker PID (the single-instance invoker exits after activation) is accepted only with the pinned /usr/bin/invoker digest.",
+  "The launcher adapter also interposes the MTheme constructor entry points and maps MTheme::RemoteTheme to MTheme::LocalTheme: the cached MApplication's MTheme was created during prewarm with RemoteTheme (ARM default) and MComponentData::reinit() does not apply the parsed -local-theme theme service; without local theme the remote (unavailable) pixmap path paints red invalid-pixmap fill.",
+  "applauncherd environment receives DBUS_STARTER_BUS_TYPE=session and DBUS_STARTER_ADDRESS=unix:path=/tmp/n00-shell-session-bus.",
+  "/var/run/single-instance-locks (0700) and /var/run/applauncherd.lock (0600) are created for uid 29999.",
+  "Throwaway snapshot only; invoker is restored from /usr/local/libexec/harmattan-qemu/invoker.applauncherd inside the snapshot.",
+  "The adapter stays mapped in the forked boosted app (LD_PRELOAD is inherited). After approving the confinement it forwards all later libcreds calls to the real libcreds.so.2, so the app's own credential use is unchanged."
+ ],
+ "qemu": {
+  "version": "9.1.3",
+  "sha256": "e91b31dd54a717388148e796503ff6d0327ae1ba5a9f67bd978d7502166fac17",
+  "build": "Existing Cocoa-interaction build; no QEMU/DGLES source change"
+ },
+ "guest": {
+  "rootfs": "prepared pr1.3-rootfs-qemu-rescue.ext4 (same original PR1.3 filesystem used by the Chinese and usability records)",
+  "storage": "Independent disposable snapshot; no user profile",
+  "rotation": 270,
+  "surface_size": [
+   480,
+   864
+  ],
+  "network": "off",
+  "audio": "off",
+  "system_ui": "on",
+  "keyboard": "on",
+  "splash": "off",
+  "compositor_animations": "on"
+ },
+ "checks": {
+  "host_tests": {
+   "status": "PASS",
+   "command": "python3 -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py' -v",
+   "environment": "Python 3.12.16 with Pillow; PATH excludes the ARM cross compiler",
+   "tests_run": 683,
+   "skipped": 6,
+   "failures": 0,
+   "errors": 0,
+   "new_launcher_validator_tests": 52,
+   "scope": "683 host tests pass (6 Linux/Godot platform skips): 54 launcher validator tests, 35 review regression tests in test_arm64_launcher_review.py (profile guard, X11 failure propagation, negative-offset and Calculator mapped-window counting, immutable invoker audit history, one-app-grant/ordered-history checks, earlier-live invoker PID and Home PID identity checks, Notes stacking-order checks in both modes, and initial-snapshot live invoker PID seeding for both apps plus the Notes→Calculator reset), 7 keyboard tests and 27 Chinese tests. Tests use synthetic serial evidence and temporary directories only; no real user profile is opened.",
+   "launcher_validator_tests": 54,
+   "review_regression_tests": 35
+  },
+  "direct_usability_regression": {
+   "status": "PASS",
+   "command": "sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-headless-diagnostic",
+   "run": "run.vcyim2/ui",
+   "total_wall_seconds": 164.26,
+   "result": "PASS: original keyboard, Notes, Calculator transitions and GPU",
+   "scope": "Default direct-invoker path with keyboard, Notes save/reopen and Calculator transitions; confirms the default path was not changed by the opt-in launcher work.",
+   "observed": "Default direct-invoker path with keyboard, Notes save/reopen, Calculator transitions and the Notes single-instance re-tap observation: keyboard.validate_resume passes for direct mode (notes_pid 621, window 01000002, duplicate_windows 0, saved text 51656D75). Keyboard motion has 0 black samples in all four transitions (show 0/416, hide-save 0/271, show-again 0/256, hide-cancel 0/192) and Calculator transitions have 0 black samples (open 0/359, return 0/132, restore 0/96, final 0/131); Calculator PID 898, window 01200002. MOTION: intermediate_frames=True; black_free=True."
+  },
+  "original_launcher_startup": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "daemon_pid": 507,
+   "initial_boosters": {
+    "e": 509,
+    "m": 510,
+    "d": 511,
+    "q": 512
+   },
+   "after_launch": {
+    "invoker": 1040,
+    "m_booster_replacement": 1042,
+    "app_notes": 510
+   },
+   "components_pinned": 11,
+   "sockets": [
+    "/tmp/boostd",
+    "/tmp/booste",
+    "/tmp/boostm",
+    "/tmp/boostq"
+   ],
+   "scope": "Pinned component digests, daemon/booster PPid, M-booster QtCore/QtGui prewarm, no app and no adapter event before the tap; adapter invoker credential request and app grant for the boosted app (Notes PID 510 in run.fQaCZH; Calculator PID 502 in run.v2QXDr)."
+  },
+  "calculator_cold_open": {
+   "status": "PASS",
+   "run": "run.v2QXDr/ui",
+   "app_pid": 502,
+   "app_exe": "/usr/bin/applauncherd.bin",
+   "app_exe_md5": "31de2c9687cac555611d4d22092f4bce",
+   "app_module": "/usr/bin/calc",
+   "app_module_rx": [
+    "r-xp"
+   ],
+   "ppid": 499,
+   "window_id": "01000002",
+   "home_window_id": "01200002",
+   "opened_rgb_sha256": "7cf630898970109a10df0f44f4764708ee284b8a320807620da2a2fc46833425",
+   "sum_rgb_sha256": "430d0a56a69aa4c609e88749d5ade393a8b43428448efa7ac830634f4c0d14a8",
+   "scope": "Home icon tap reaches invoker (adapter grant) -> applauncherd -> M booster; original ZERO_RGB opened frame and FIVE_RGB 2+3=5 frame; edge swipe returns to the original Home frame; same PID and window."
+  },
+  "calculator_same_instance_resume": {
+   "status": "PASS",
+   "run": "run.v2QXDr/ui",
+   "mechanism": "Second Home tap on the Calculator icon starts a second original invoker (activation invoker PID 2556) with --single-instance. The pinned single-instance plugin raises the existing window through X11 _NET_ACTIVE_WINDOW; the app keeps PID 502 and window 01000002. The activation invoker exits after the raise; the adapter recorded its pinned executable digest. The returned->reopened invoker history must gain exactly one fresh activation event (cold invoker 1371 -> 1371 + activation 2556). The initial before snapshot (no invoker live) seeds the earlier-live PID set for this audit period.",
+   "observed": {
+    "returned_active_window": "01200002",
+    "reopened_active_window": "01000002",
+    "final_active_window": "01200002",
+    "app_pid_still": 502,
+    "window_still": "01000002",
+    "compat_invoker_events": [
+     {
+      "pid": 1371,
+      "live": true,
+      "exe_md5": "f9c75ad7bc5f22c1841260aa26834299"
+     },
+     {
+      "pid": 2556,
+      "live": false,
+      "exe_md5": "f9c75ad7bc5f22c1841260aa26834299"
+     }
+    ],
+    "reopened_rgb_sha256": "430d0a56a69aa4c609e88749d5ade393a8b43428448efa7ac830634f4c0d14a8"
+   },
+   "scope": "Strict foreground/same-window check and immutable audit-history check pass: exactly one fresh invoker activation event is recorded for the re-tap while the original PID, window and single app grant stay unchanged."
+  },
+  "notes_via_original_chain": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "app_pid": 510,
+   "app_exe": "/usr/bin/applauncherd.bin",
+   "app_module": "/usr/bin/notes",
+   "daemon_pid": 507,
+   "observed": "Boosted Notes opens its original \"Add your first note\" screen and editor through the chain. After the editor tap the Maliit keyboard window 00a00002 maps (map=2); the probe types Qemu with real text responses and Backspace; the note is saved and read back from the real Notes database (51656D75); uppercase/lowercase/symbol/reopen keyboard layout hashes, popup band and magnifier checks pass; launcher/Notes identity checks pass for all 8 stages (keyboard.functional_checks_passed = true); the keyboard show/hide motion gate is clean with display handoff (0 black samples in all four transitions); a re-tap of the Notes icon from Home resumes the same boosted Notes window through the original single-instance chain with a fresh invoker activation event; the probe then swipes back and closes Notes for the Calculator transition phase.",
+   "note": "All functional, identity, pixel, resume and motion gates pass in run.fQaCZH; see notes_keyboard_transitions and notes_single_instance_resume."
+  },
+  "notes_keyboard_input": {
+   "status": "PASS — keyboard maps, typing/save/read-back/pixel/identity checks and the show/hide motion gate pass",
+   "run": "run.fQaCZH/ui",
+   "observed": "Original-mode Notes editor tap maps the Maliit keyboard (00a00002 map=2) on the first tap; the full English probe passes: 8 stages, typed Qemu, real text responses, Backspace, saved note read back from the real Notes database, pinned layout hashes, clean popup band, same Notes PID 510, boosted launcher identity validation for every stage; exactly one N00_X11_INSPECT_OK completion marker is required per observation; the strict show/hide motion gate reports 0 black samples in all four transitions with display handoff enabled; the Notes single-instance re-tap from Home passes with a fresh invoker activation event (keyboard.validate_resume) and the probe closes Notes for the Calculator transition phase.",
+   "direct_reference_run": "run.vcyim2/ui (PASS, keyboard editor mapped, zero black samples)",
+   "fix": "Display handoff (--display-handoff on) is enabled for the launcher diagnostics, as it already was for the default usability diagnostic: the existing compositor-handoff-guest.c / compositor-input-handoff-guest.c helpers preserve real root pixels across the overlay and full-screen input-method map/unmap gaps where the software Xorg exposes the black root."
+  },
+  "chinese_notes_launcher": {
+   "status": "PASS",
+   "run": "run.S33vGl/ui",
+   "command": "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-chinese-headless-diagnostic",
+   "observed": "Original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin keyboard all validated in original mode with display handoff enabled: the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidate selection and commit work, the saved note reads back as 你好 from the real Notes database (notes_pid 536), every stage has exactly one N00_X11_INSPECT_OK marker and a single mapped managed Notes window, the launcher state blocks for every stage pass identity validation, and the original Home frame returns (chinese-result.json passed=True, functional_checks_passed=True); overlay handoff completed 1 pair (handoff_runtime validated with minimum 1).",
+   "adapter_sha256": "5488138d223e74dc55f5717af981047c0e26b92fac81c8ab9ece10867eaa0667"
+  },
+  "paired_performance": {
+   "status": "NOT RUN",
+   "scope": "No READY / cold-start / warm-resume paired timings were collected for this stage; Qt prewarm cost during startup is not measured."
+  },
+  "calculator_diagnostic": {
+   "status": "PASS",
+   "command": "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
+   "run": "run.v2QXDr/ui",
+   "result": "PASS: Calculator functional=True; host_clean=True"
+  },
+  "adapter_forwarding": {
+   "status": "PASS",
+   "note": "Adapter payload sha256 5488138d223e74dc55f5717af981047c0e26b92fac81c8ab9ece10867eaa0667 is reported in the launcher states of the final fourth-review original-mode evidence runs (run.fQaCZH English joint Notes/Calculator, run.S33vGl Chinese Pinyin, run.v2QXDr Calculator). Earlier original-mode runs (run.r2Sw2D, run.nEcfFp, run.2Txk23 from the third-review round and run.uMbIT1, run.Nq0uGa from the first post-review round) reported the same digest and are historical (see historical_experiments); credential forwarding is unchanged by the review hardening.",
+   "evidence_runs": [
+    "run.fQaCZH/ui",
+    "run.S33vGl/ui",
+    "run.v2QXDr/ui"
+   ],
+   "historical_runs": [
+    "run.r2Sw2D/ui",
+    "run.nEcfFp/ui",
+    "run.2Txk23/ui",
+    "run.uMbIT1/ui",
+    "run.Nq0uGa/ui"
+   ],
+   "adapter_payload_sha256": "5488138d223e74dc55f5717af981047c0e26b92fac81c8ab9ece10867eaa0667"
+  },
+  "launcher_state_settle": {
+   "status": "implemented; exercised by all current original-mode runs",
+   "scope": "bounded settle loop in launcher-guest.sh report_launcher_state for the transient fork-name of a new booster."
+  },
+  "notes_keyboard_transitions": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "direct_baseline_run": "run.vcyim2/ui (0 black samples in all four transitions)",
+   "observed": "With display handoff enabled (--display-handoff on, same as the default usability diagnostic) keyboard.motion.analyze reports zero black samples in all four transitions of run.fQaCZH: show 0/422, hide-save 0/270, show-again 0/274, hide-cancel 0/191 (maximum non-black pixels ~25k of 414720). Root cause of the earlier flash: with the full-screen self-composited Maliit input-method window on the software Xorg, the compositor redirects the application before mapping the IM window without showOverlayWindow(true), and on IM unmap the app is still redirected until possiblyUnredirectTopmostWindow() runs; in both gaps Xorg exposes and paints the black root. The existing display-handoff helpers (compositor-handoff-guest.c, compositor-input-handoff-guest.c) preserve real root pixels for exactly these gaps. A temporary compositor trace probe had shown identical compositor state sequences in original and direct runs. Earlier original runs before display handoff were enabled are recorded under historical_experiments.",
+   "transitions": {
+    "show": {
+     "black_samples": 0,
+     "samples": 422
+    },
+    "hide-save": {
+     "black_samples": 0,
+     "samples": 270
+    },
+    "show-again": {
+     "black_samples": 0,
+     "samples": 274
+    },
+    "hide-cancel": {
+     "black_samples": 0,
+     "samples": 191
+    }
+   },
+   "scope": "Notes-specific sampled show/hide gate; not FPS or all-app acceptance",
+   "evidence": {
+    "overlay_handoff_completed": 11,
+    "input_handoff_completed": 2,
+    "input_handoff_events": [
+     "PRESERVED id=1 parent=e00002 input=a00002 reason=input-map",
+     "SHARED id=1 parent=e00002 input=a00002 reason=parent-backing",
+     "RESTORED id=1 parent=e00002 input=a00002 reason=direct",
+     "PRESERVED id=2 parent=e00002 input=a00002 reason=input-map",
+     "SHARED id=2 parent=e00002 input=a00002 reason=parent-backing",
+     "RESTORED id=2 parent=e00002 input=a00002 reason=direct"
+    ]
+   }
+  },
+  "notes_single_instance_resume": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "notes_pid": 510,
+   "window": "00e00002",
+   "invoker_pids": [
+    1040,
+    4109
+   ],
+   "compat_events": 3,
+   "duplicate_windows": 0,
+   "observed": "After the English keyboard probe returned to Home, the probe re-tapped the Notes icon at the same Home position. The original invoker handed the activation to the original single-instance chain: the existing boosted Notes process (pid 510, app module /usr/bin/notes, exe /usr/bin/applauncherd.bin, PPid 507) stayed the only Notes process, the same X11 window 00e00002 became the foreground window again with map=2 and unchanged 864x480 geometry, the saved note text 51656D75 was still in the real Notes database, and validate_audit_history passed for the ordered immutable history across the keyboard stages plus resume with a second, fresh adapter invoker event (pid 4109, exe md5 f9c75ad7bc5f22c1841260aa26834299; compat events 3; app-notes pid unchanged). No duplicate Notes window was mapped; keyboard-resumed.png shows the Notes list with the saved note Qemu. The probe then swiped back to Home and closed Notes for the Calculator transition phase.",
+   "screenshot": "keyboard-resumed.png",
+   "scope": "Notes re-activation from the original Home through the original invoker/applauncherd/single-instance chain",
+   "direct_run": "run.vcyim2/ui",
+   "direct_observed": "The default --usability-headless-diagnostic also exercises the same re-tap: in direct mode the same Notes process 621 and window 01000002 come back to the foreground with no duplicate window and the saved text 51656D75, and keyboard.validate_resume passes (launcher_mode='direct'). The direct path's keyboard motion gate still passes (0 black samples).",
+   "activation": {
+    "invoker_pid": 4109,
+    "live": true,
+    "exe_md5": "f9c75ad7bc5f22c1841260aa26834299",
+    "previous_invoker_events": 1
+   }
+  },
+  "calculator_transitions_original": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "observed": "After the keyboard phase the probe closed Notes, cleared only the keyboard-phase adapter audit lines and started the Calculator transition exercise from an initial launcher state (applauncherd PID 507 with e/m/q/d boosters). transitions.analyze reports intermediate frames and zero black samples in every stage: open 0/369, return 0/131, restore 0/98, final 0/131. Calculator functional checks pass (functional=True; host_clean=True, rejects=0, faults=0, workers_joined=true). The run ends with PASS: original keyboard, Notes, Calculator transitions and GPU.",
+   "transitions": {
+    "open": {
+     "black_samples": 0,
+     "samples": 369
+    },
+    "return": {
+     "black_samples": 0,
+     "samples": 131
+    },
+    "restore": {
+     "black_samples": 0,
+     "samples": 98
+    },
+    "final": {
+     "black_samples": 0,
+     "samples": 131
+    }
+   },
+   "motion_frames_present": true,
+   "black_flash_eliminated_in_samples": true,
+   "splash_arguments_removed": "The stock calc.desktop (and calc/notes .service entries) carried --splash arguments; with the original invoker the applauncherd published the stock MeeGoTouch splash to the compositor and, without the later-stage splash adaptation, the screen stayed black ~0.55 s after the Home slide-out. After the snapshot-local Exec lines dropped the --splash arguments the Calculator transition probe reports 0 black samples in all stages. The pre-fix run is recorded under historical_experiments.",
+   "scope": "original-mode Calculator open/return/restore/final transition motion; not FPS"
+  },
+  "display_handoff_launcher": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "observed": "--launcher-headless-diagnostic and --launcher-chinese-headless-diagnostic pass --display-handoff on (the default usability diagnostic already did). animations.prepare built the handoff helper; animations.validate_serial passed (9 reports), validate_handoff reported 11 completed overlay handoff pairs with 0 retained pixmaps pending, validate_input_handoff reported 2 completed input handoff presentations/restores (Maliit window a00002, parent e00002) and root_background_restored=true.",
+   "overlay_handoff_completed": 11,
+   "input_handoff_completed": 2,
+   "scope": "runtime handoff and release only; full frames, motion and GPU have independent gates"
+  },
+  "persistent_profile_guard": {
+   "status": "PASS",
+   "scope": "Original launcher refused with a persistent user profile before any profile, run directory or disk clone is opened (shell launcher and Python controller).",
+   "observed": "run-arm64-ui.sh rejects HARMATTAN_UI_LAUNCHER=original with HARMATTAN_USER_PROFILE and HARMATTAN_UI_LOCKSCREEN=off (exit 2) before creating the run directory; diagnose-arm64-shell.py rejects --launcher original --profile ... in run_session with exit 2 before creating --output or opening the profile. A temporary profile tree with a sentinel file and an empty workspace were byte/mode/mtime unchanged after both rejections. The same profile with the direct launcher is not rejected by this guard.",
+   "tests": [
+    "test_shell_rejects_original_profile_with_lockscreen_off_and_leaves_profile_untouched",
+    "test_shell_profile_guard_does_not_reject_the_direct_launcher",
+    "test_controller_rejects_original_profile_before_opening_output_or_profile"
+   ],
+   "files": [
+    "scripts/harmattan-qemu/run-arm64-ui.sh",
+    "scripts/harmattan-qemu/diagnose-arm64-shell.py",
+    "scripts/harmattan-qemu/tests/test_arm64_launcher_review.py"
+   ]
+  },
+  "x11_inspector_failure_propagation": {
+   "status": "PASS",
+   "scope": "A partial or failing X11 inspector must fail the English, Chinese and resume observations explicitly and cannot be masked by the database read.",
+   "observed": "diagnose-shell-guest.sh keyboard-inspect now calls inspect_keyboard_notes directly (not as an if condition, which disabled its set -e), and inspect_keyboard_notes captures the perl /tmp/n00-shell-x11.pl status and returns it before keyboard-notes-read runs. A host harness extracts the real branch and function source and runs them under sh -eu with stubs: with the X11 inspector printing window rows and exiting 17 without N00_X11_INSPECT_OK (or even with the marker printed before exit 17), the command exits 17, the database helper is never called, and launcher state is not reported. English, Chinese and resume validators require exactly one N00_X11_INSPECT_OK per observation; fixtures with the marker removed or duplicated fail even though the saved-text rows remain valid.",
+   "tests": [
+    "test_partial_x11_report_propagates_17_and_the_database_read_cannot_mask_it",
+    "test_successful_inspection_reaches_the_database_read_and_launcher_state",
+    "test_x11_completion_marker_is_required_exactly_once_in_each_stage",
+    "test_x11_completion_marker_and_mapped_window_count",
+    "test_resume_x11_completion_marker_is_required_exactly_once"
+   ],
+   "files": [
+    "scripts/harmattan-qemu/diagnose-shell-guest.sh",
+    "scripts/harmattan-qemu/input-method-guest.sh",
+    "scripts/harmattan-qemu/arm64-keyboard.py",
+    "scripts/harmattan-qemu/arm64-chinese.py"
+   ]
+  },
+  "invoker_activation_history": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "scope": "Cross-observation invoker history comparison uses the ordered immutable audit events (event, name, value, exe_md5) and ignores the per-sample live flag. Each sample still validates live process identity and exited-invoker evidence. Exactly one matching app grant is required and the ordered history is checked across all observations of an audit period. Live invoker process PIDs from earlier observations and from the initial snapshot of each period are tracked alongside the audit events, and the Home PID is excluded from invoker identity in every sample.",
+   "observed": "Notes: keyboard stages keep the cold invoker 1040 + app grant for PID 510; resume appends invoker 4109 (live at the resume sample, pinned digest). Calculator: opened..returned keep invoker 4851 + one app grant for PID 1042; reopened appends invoker 6040 (dead, pinned digest) and final keeps the same immutable history. A host replay where the activation invoker is live at reopened and exited at final validates (live→exited pass); missing/repeated/stale/invalid-PID events, appended extra events, altered exe_md5 digests and changed/reordered event order are rejected. A re-tap PID already present as a live invoker process in an earlier observation or in the period initial snapshot (Notes launcher startup, Calculator before) is rejected for both apps, and an invoker event using the still-running Home PID (live or exited with the pinned digest) fails. Replays adding the activation invoker process record to returned, or only to the initial snapshot, while leaving its first audit event at the re-tap are rejected with \"re-tap reused an invoker PID that was live earlier in the audit period\"; the same check passes when that invoker is first seen at the re-tap and exits by the next sample. Single-sample process validation still rejects a non-positive PID, a dead invoker without the pinned digest and a live invoker with wrong/mismatched executable identity.",
+   "notes_activation": {
+    "invoker_pid": 4109,
+    "live": true,
+    "exe_md5": "f9c75ad7bc5f22c1841260aa26834299",
+    "previous_invoker_events": 1
+   },
+   "calculator_activation": {
+    "invoker_pid": 6040,
+    "live": false,
+    "exe_md5": "f9c75ad7bc5f22c1841260aa26834299",
+    "previous_invoker_events": 1
+   },
+   "tests": [
+    "test_live_to_exited_invoker_passes_for_both_apps",
+    "test_added_or_tampered_audit_events_are_rejected",
+    "test_invalid_pid_and_duplicate_grant_are_rejected_by_sample_validation",
+    "test_live_then_exited_reactivation_invoker_is_accepted",
+    "test_missing_repeated_and_invalid_activation_events_are_rejected",
+    "test_added_or_altered_audit_events_are_rejected",
+    "test_lost_history_and_pid_reappearance_are_rejected",
+    "test_duplicate_app_grant_is_rejected_in_every_observation",
+    "test_serial_must_show_a_fresh_activation_and_accepts_exited_evidence",
+    "test_duplicate_grants_lost_history_and_pid_reappearance_are_rejected",
+    "test_reactivation_pid_already_live_in_before_observation_is_rejected",
+    "test_earlier_live_invoker_and_home_pid_collision_are_rejected",
+    "test_initial_before_live_invoker_pid_cannot_become_fresh_retap",
+    "test_startup_live_invoker_pid_cannot_become_fresh_retap"
+   ]
+  },
+  "mapped_notes_window_evidence": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "scope": "Mapped Notes application windows are counted by PID/class before any geometry filter, including signed/negative X11 offsets; exactly one mapped managed window is required per observation and its ID, 864x480 geometry and foreground state are then verified.",
+   "observed": "validate_notes (English), validate_notes (Chinese) and validate_resume call mapped_notes_window(), which delegates to the shared mapped_application_window(block, pid, class_hex): one N00_X11_CLIENTS list, count every N00_X11_WINDOW row with map=2, that PID and WM_CLASS using a signed-offset geometry pattern, require exactly one, and require that id in the managed client list. Unmapped helper windows (map=0) are ignored. A second mapped Notes window at 854x480+0+0, 864x480+-8+0, 864x480+0+-8 or another size/offset with its client-list entry is rejected as a duplicate Notes window; a single mapped window with changed geometry, an unmanaged mapped window and a window ID change are rejected. The empirical checks in run.fQaCZH, run.S33vGl and run.vcyim2 each show exactly one mapped Notes window and duplicate_windows=0.",
+   "tests": [
+    "test_mapped_notes_windows_are_counted_before_geometry_and_must_be_managed",
+    "test_original_mode_audit_history_and_negative_offset_window_duplicates",
+    "test_mapped_notes_windows_are_counted_before_geometry",
+    "test_different_size_or_position_duplicate_mapped_notes_window_is_rejected",
+    "test_unmapped_helper_windows_are_not_counted_but_single_window_geometry_is_verified",
+    "test_x11_completion_marker_and_mapped_window_count",
+    "test_original_audit_history_and_negative_offset_window_duplicates",
+    "test_notes_stacking_order_must_put_notes_above_home",
+    "test_original_stacking_order_must_put_notes_above_home"
+   ]
+  },
+  "audit_history_grant_and_order": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "scope": "Exactly one matching event=app grant per application sample; ordered immutable audit history across every observation of one application audit period; reset between the Notes keyboard period and the Calculator period.",
+   "observed": "validate_state rejects a second matching event=app grant for the boosted PID ('expected exactly one adapter app grant'). validate_audit_history() is called with all observations of the period: English keyboard stages (8) + resume for Notes; Calculator opened..final (5) for Calculator, starting after the keyboard period was cleared. The first observation must be exactly one invoker event + one app grant; each later observation must start with the previous ordered immutable event list; only the re-tap may append exactly one invoker event with a positive PID never seen earlier in the period. Replays reject duplicate grants in every observation, an extra event in the first observation, lost/reordered history (e.g. cold invoker removed or replaced), an extra event after final, two new events at the re-tap, a PID that appears in an earlier observation then disappears before being offered as fresh, and a re-tap PID that was already running as a live invoker process in an earlier observation or in the initial snapshot of the period (even without an earlier audit event). Notes and Chinese validate_notes also check the ordered history; the Calculator audit period is asserted to start empty (an audit event before the Calculator tap fails).",
+   "tests": [
+    "test_invalid_pid_and_duplicate_grant_are_rejected_by_sample_validation",
+    "test_duplicate_app_grant_is_rejected_in_every_observation",
+    "test_initial_history_and_reopened_focus_are_still_strict",
+    "test_audit_period_resets_between_notes_and_calculator",
+    "test_added_or_altered_audit_events_are_rejected",
+    "test_lost_history_and_pid_reappearance_are_rejected",
+    "test_duplicate_grants_lost_history_and_pid_reappearance_are_rejected",
+    "test_earlier_live_invoker_and_home_pid_collision_are_rejected",
+    "test_reactivation_pid_already_live_in_before_observation_is_rejected",
+    "test_initial_before_live_invoker_pid_cannot_become_fresh_retap",
+    "test_startup_live_invoker_pid_cannot_become_fresh_retap",
+    "test_notes_startup_live_pid_does_not_leak_across_the_reset"
+   ]
+  },
+  "calculator_mapped_window_evidence": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "scope": "Mapped Calculator windows are counted by PID/WM_CLASS before geometry using the shared mapped_application_window helper; the sole mapped window must have the expected XID, 864x480+0+0 geometry, client-list management, foreground state and topmost stacking order.",
+   "observed": "smoke-arm64-calculator.validate_serial calls keyboard.mapped_application_window(block, pid, CALC_CLASS_HEX, label='Calculator') for every Calculator observation. A second managed map=2 Calculator XID (same PID 600, class calc\\0Calc\\0) at 854x480+0+0, 864x480+-8+0, 864x480+0+-8 or 480x864+0+0 is rejected as 'duplicate Calculator window or missing mapped Calculator window' while the original XID remains active and topmost. A single mapped window with wrong geometry fails ('Calculator window geometry changed'), an unmanaged window fails ('Calculator is not managed'), a reordered client list fails foreground/topmost checks, a map=0 helper window is ignored, and the mixed run with an activation invoker live at reopened and exited at final still validates same_instance_resumed=True.",
+   "tests": [
+    "test_second_mapped_calculator_window_is_rejected_for_any_geometry",
+    "test_unmapped_helper_window_is_ignored",
+    "test_single_wrong_geometry_and_unmanaged_window_are_rejected",
+    "test_stacking_order_still_requires_the_calculator_window_topmost",
+    "test_live_then_exited_reactivation_invoker_is_accepted"
+   ]
+  },
+  "notes_stacking_order": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "scope": "The managed X11 client stacking order (N00_X11_CLIENTS, bottom to top) must put Notes above Home while Notes is active and Home above Notes at returned, across English, Chinese, original resume and direct resume; an input-method window may remain above Notes while typing.",
+   "observed": "validate_notes_stacking() is called by English validate_notes, Chinese validate_notes and validate_resume (original and direct modes) after the sole mapped window ID, geometry and active-XID checks. Real runs: run.fQaCZH editor clients 01200002,00e00002,00a00002 (Home, Notes, IME; Notes active) and returned 00e00002,01200002 (Home active above Notes); run.S33vGl layout_en 01200002,01000002,00a00002 and returned 01000002,01200002; run.vcyim2 editor 00a00002,01000002,00c00002 and returned 01000002,00a00002; resume observations keep Home below Notes while Notes is active. Replays that preserve N00_X11_ACTIVE on Notes and only swap Home and Notes in N00_X11_CLIENTS are rejected in English (both modes), Chinese, original resume and direct resume; swapping the returned order so Home is below Notes is rejected too; a mapped input-method window above Notes is accepted.",
+   "tests": [
+    "test_notes_stacking_order_must_put_notes_above_home",
+    "test_resume_stacking_order_must_put_notes_above_home",
+    "test_original_stacking_order_must_put_notes_above_home",
+    "test_notes_stacking_order_must_put_notes_above_home"
+   ]
+  },
+  "invoker_live_pid_and_home_identity": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "scope": "A re-tap activation PID must not have been a live invoker process in any earlier observation of the audit period, in addition to not appearing in the earlier audit events; the known Home PID is excluded from invoker identity in every sample (live process or exited invoker digest event).",
+   "observed": "validate_audit_history() collects \"invokers\" (live invoker-role process PIDs) from each earlier observation and rejects a re-tap PID present in either the event PID set or the earlier live PID set; validate_reactivation() applies the same check to its before summary. validate_state() rejects an invoker event whose value equals home_pid with \"launcher adapter invoker PID collides with the Home process\" before live/dead dispatch, and summaries record home_pid so reserved collision sets include it. Replays on copies of the real runs: adding the activation invoker process record (Notes 4109 / Calculator 6040 in run.fQaCZH) to the returned observation while leaving its first audit event at the re-tap is rejected for Notes and Calculator with \"re-tap reused an invoker PID that was live earlier in the audit period\"; using the still-running Home PID (849 in run.fQaCZH, 838 in run.v2QXDr) as an exited invoker carrying the pinned digest is rejected for Notes resume and Calculator reopened/final; a live invoker first seen at the re-tap that exits by the next sample is still accepted.",
+   "tests": [
+    "test_reactivation_pid_already_live_in_before_observation_is_rejected",
+    "test_earlier_live_invoker_and_home_pid_collision_are_rejected"
+   ]
+  },
+  "initial_invoker_snapshot_history": {
+   "status": "PASS",
+   "run": "run.fQaCZH/ui",
+   "scope": "The initial snapshot of each application audit period seeds the earlier-live invoker PID set: a re-tap activation PID already live there (with no audit event yet) is rejected, while a genuinely fresh re-tap, live→exited invoker, earlier-observation live PID, Home-PID and process identity checks keep working, and the Notes→Calculator audit reset is intact.",
+   "observed": "validate_audit_history(..., initial_live_invokers=()) seeds seen_live_invokers from the period initial snapshot. Calculator passes launcher_stages[\"before\"][\"invokers\"]; Notes validate_resume parses the optional launcher startup state block before the first application observation with startup_launcher_live_invokers(). Independent replay extracted/review43d.ZiEMdC/replay-initial-invoker.py: 4/4 pass (Calculator initial_state(include_invoker=True, invoker_pids=[REOPEN_INVOKER_PID]) in before and Notes startup state with RESUME_INVOKER_PID both raise ValueError; unmodified positive controls still pass). Replays on copies of the real logs: adding the activation invoker process record (Notes 4109 in run.fQaCZH; Calculator 2556 in run.v2QXDr) to the initial snapshot only, with no earlier event and absent from intermediate process lists, is rejected for Notes and Calculator with \"re-tap reused an invoker PID that was live earlier in the audit period\". Repo regressions add both negative cases, a different-startup-live-invoker positive control for both apps, and a reset control where REOPEN_INVOKER_PID live only in the Notes startup state is still allowed as Calculator fresh re-tap because Calculator seeds only its own empty before state.",
+   "tests": [
+    "test_initial_before_live_invoker_pid_cannot_become_fresh_retap",
+    "test_startup_live_invoker_pid_cannot_become_fresh_retap",
+    "test_notes_startup_live_pid_does_not_leak_across_the_reset"
+   ]
+  }
+ },
+ "blockers": [],
+ "commands": [
+  "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --calculator-headless-diagnostic",
+  "HARMATTAN_UI_LAUNCHER=original sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-chinese-headless-diagnostic",
+  "sh scripts/harmattan-qemu/run-arm64-ui.sh --launcher-headless-diagnostic",
+  "sh scripts/harmattan-qemu/run-arm64-ui.sh --usability-headless-diagnostic",
+  "PATH=... python -B -m unittest discover -s scripts/harmattan-qemu/tests -p 'test_*.py'",
+  "sh scripts/harmattan-qemu/build-launcher-compat.sh",
+  "python3 scripts/check-public-tree.py"
+ ],
+ "not_tested": [
+  "Shared theme (PR 2.2) and splash/animation handoff (PR 2.3).",
+  "E-booster applications, --type=e, Clock/Calendar/Settings or any app other than Calculator and Notes.",
+  "Paired performance samples for READY, cold start and warm resume.",
+  "Physical display or input behaviour, framerate, persistent profiles, clean QEMU/DGLES builds, Linux/Godot paths.",
+  "Long-session or repeated launch stability."
+ ],
+ "historical_experiments": {
+  "label": "HISTORICAL — superseded experiments, earlier failing runs and withdrawn probe conclusions. None of these entries describe the current state; use status, checks and current_limitations for the current state.",
+  "superseded_by": "Fourth-review evidence: run.fQaCZH/ui (original English joint), run.S33vGl/ui (original Chinese Pinyin), run.v2QXDr/ui (original Calculator), run.vcyim2/ui (default direct usability).",
+  "previous_runs_before_review_hardening": {
+   "run.SI7RUx/ui": "original English joint PASS before round-1 hardening — superseded by run.uMbIT1/ui and then run.v5YvwC/ui",
+   "run.wKzsWS/ui": "original Chinese Pinyin PASS before round-1 hardening — superseded by run.Nq0uGa/ui and then run.ENcOsD/ui",
+   "run.pm9jxN/ui": "original Calculator PASS before round-1 hardening — superseded by run.zWTqnW/ui and then run.KivbSS/ui",
+   "run.1UwSGh/ui": "default direct usability PASS before round-1 hardening — superseded by run.j74PVS/ui and then run.4lYrXo/ui"
+  },
+  "earlier_failing_or_incomplete_runs": [
+   "run.Ou8nhs and run.MZkelD — original-mode keyboard runs before display handoff: full-black transitions (show 18–20 samples, hide-save 5–7, show-again 26–29, hide-cancel 4–5); run.MZkelD also predates the fresh-invoker-event resume check.",
+   "run.q78B42 — original Calculator transition run before the splash arguments were removed: Calculator open 17/337 black samples, other stages 0.",
+   "run.cS2u9V and earlier probe rounds — keyboard did not map (map=0) before the MApplication cache-reuse/MTheme fixes; the round-5 \"showInputMethod was a no-op\" conclusion is withdrawn.",
+   "run.O71Qat — original Chinese Pinyin PASS before display handoff was enabled for the launcher diagnostics (superseded by run.wKzsWS and then run.Nq0uGa).",
+   "run.2EE7xj, run.Gn5lSU, run.3mwuLA, run.Edp1M6 — earlier startup/Calculator/Chinese runs before later fixes (MApplication reuse, MTheme shim, splash argument removal)."
+  ],
+  "previous_direct_baseline": "run.8pLBxg/ui",
+  "previous_chinese_run": "run.O71Qat/ui (before display handoff was enabled for the launcher diagnostics)",
+  "previous_round_revalidations": [
+   "calculator_cold_open: Revalidated in original mode after the MApplication-reuse change, the MTheme local-theme shim and the splash-argument removal: run.pm9jxN/ui — PASS: Calculator functional=True; host_clean=True.",
+   "calculator_same_instance_resume: Revalidated in original mode after the MApplication-reuse change, the MTheme local-theme shim and the splash-argument removal: run.pm9jxN/ui — PASS: Calculator functional=True; host_clean=True.",
+   "calculator_diagnostic: Revalidated in original mode after the MApplication-reuse change, the MTheme local-theme shim and the splash-argument removal: run.pm9jxN/ui — PASS: Calculator functional=True; host_clean=True.",
+   "adapter_forwarding: run.3mwuLA/ui: original Calculator diagnostic PASS with adapter payload sha256 5488138d... (includes the MTheme constructor shim); adapter credential forwarding unchanged."
+  ],
+  "earlier_transition_flash_runs": "run.Ou8nhs, run.MZkelD (before display handoff); see keyboard_map_and_black_flash_investigation.transition_black_frames.",
+  "earlier_calculator_open_flash": "run.q78B42; resolved by dropping the stock --splash arguments from the snapshot-local Exec lines.",
+  "launcher_state_settle_race_origin": "run.ThmzKi (historical transient fork-name race; settle loop is part of report_launcher_state).",
+  "keyboard_map_and_black_flash_investigation": {
+   "direct_keyboard_window": "00c00002 map=2",
+   "original_keyboard_window": "00a00002 map=0",
+   "original_session_bus_name_owner": "com.nokia.notes -> Notes PID (GetConnectionUnixProcessID)",
+   "original_introspect_to_notes": "NoReply (direct mode replies)",
+   "original_maliit_address_query": "Properties.Get org.maliit.server /org/maliit/server/address -> MethodReturn during M booster prewarm, before the Notes icon tap (QDBUS_DEBUG=1 log in /tmp/n00-shell-launcher.log)",
+   "original_maliit_private_bus_socket": "/proc/net/unix: Notes socket inode paired with @/tmp/maliit-server/dbus-... listener",
+   "ime_log_before_after_editor_tap": "40463 -> 40463 bytes (no new line after tap)",
+   "show_interval_motion_frames": "no keyboard-bearing frame; final frame is the editor without keyboard",
+   "probes": [
+    "/tmp/hq-exp20",
+    "/tmp/hq-exp23-orig",
+    "/tmp/hq-exp24",
+    "/tmp/hq-exp31-orig",
+    "/tmp/hq-exp32",
+    "/tmp/hq-exp38",
+    "/tmp/hq-exp40",
+    "/tmp/hq-exp41c",
+    "/tmp/hq-exp42",
+    "/tmp/hq-exp44",
+    "/tmp/hq-exp45",
+    "/tmp/hq-exp48",
+    "/tmp/hq-exp49",
+    "/tmp/hq-exp50",
+    "/tmp/hq-exp50b",
+    "/tmp/hq-exp50c",
+    "/tmp/hq-exp51",
+    "/tmp/hq-exp52",
+    "/tmp/hq-exp53",
+    "/tmp/hq-exp54",
+    "/tmp/hq-exp56",
+    "/tmp/hq-exp57",
+    "/tmp/hq-exp58",
+    "/tmp/hq-exp59",
+    "/tmp/hq-exp60",
+    "/tmp/hq-exp61",
+    "/tmp/hq-exp62",
+    "run.NKwrdA",
+    "run.ixdtfa",
+    "run.TehkAS",
+    "run.58joVQ",
+    "run.Dj5FIw",
+    "run.l9xHnc",
+    "run.2nyxwl",
+    "run.OXKqrt",
+    "run.Ou8nhs",
+    "run.BeEUei",
+    "run.JlRfG3",
+    "run.KXb7dF",
+    "run.PT6XRE",
+    "run.i5Bqeu",
+    "run.KaV9tG",
+    "run.uY3tE8",
+    "run.WF4W1A",
+    "run.CpE3AO",
+    "run.7Jky6x",
+    "run.lef9C3",
+    "run.MhBdVO",
+    "run.Pe5MxH",
+    "run.xyoz8T",
+    "run.WFfsA7"
+   ],
+   "negative_experiments": [
+    "QT_NO_GLIB=1 added to the applauncherd environment (inherited by boosters/app): keyboard window still map=0 in the editor stage and the English typing probe still fails 'no observed text response to x' (run.ERad6S). Reverted.",
+    "Removing QT_IM_MODULE=MInputContext from the applauncherd environment did not fix the Calculator reopen (run.ty5BK8). Reverted.",
+    "Removing QT_GRAPHICSSYSTEM=raster and M_FORCE_LOCAL_THEME=1 from the applauncherd (daemon/booster/app) environment: the keyboard window still stays map=0 and the keyboard-editor/typed frames are identical (no keyboard). The typing loop only 'observed' text-region changes from cursor/tap effects and got through all stages, then validation exposed a transient fork-name race (a newly forked M booster still had Name applauncherd.bi, producing two daemon roles -> 'expected exactly one original applauncherd process'); run.ThmzKi, reverted."
+   ],
+   "outbound_libdbus_probe": "Superseded. An earlier probe-only interposer on dbus_connection_send* ran in a reduced probe harness that skipped the virtual orientation provider (screen rotated; taps at keyboard-probe coordinates missed), so its \"no outbound call after the editor tap\" observation is void and is withdrawn. In the real original-launcher diagnostic (run.Dj5FIw, run.l9xHnc, run.2nyxwl), temporary probe-only libraries loaded through the launcher adapter recorded the client-side show path after the editor tap (see show_path_probe_real_flow); the show entry is reached, but no dbus_connection_send/dbus_message_new_method_call follows it from the Notes process.",
+   "booster_prewarm_input_context": {
+    "booster_m_maps": "/proc/<booster-m>/maps has 3 libminputcontext.so entries and QT_IM_MODULE is in its environ",
+    "booster_m_threads": "3 tasks before launch; 4 after Notes is loaded",
+    "app_is_booster": "after the Notes icon tap pidof notes == pidof booster-m (same PID, e.g. 376): the booster process itself becomes the app in place, carrying the prewarmed QInputContext",
+    "probe": "/tmp/hq-exp44 (run probe.3k_6qg7w)"
+   },
+   "transient_fork_race": "report_launcher_state now waits (bounded 2 s, 0.1 s steps) while more than one applauncherd.bin process still has Name applauncherd*: applauncherd forks a fresh booster when an app takes over one and that child briefly carries the daemon task name before being renamed booster-*. This keeps the existing exact-one-daemon validation; the race was observed in run.ThmzKi.",
+   "meegotouch_show_path": "Installed MeeGoTouch 0.25.9 disassembly: MTextEdit::focusInEvent calls MInputMethodState::instance() and MWidget::sceneManager(); if non-null it calls the requestAutoSip helper (checks MTextEdit::isAutoSipEnabled) which runs requestSip: QApplication::inputContext(), QApplication::focusWidget(), __dynamic_cast to QGraphicsView, model()->textInteractionFlags(), setAttribute(WA_InputMethodEnabled), virtual inputContext->setFocusWidget(view), then MInputMethodState::requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> qApp->inputContext()->filterEvent(RequestSoftwareInputPanel). In the real original diagnostic the probe logged exactly this sequence (see show_path_probe_real_flow).",
+   "probe_interposition_caveat": "An earlier reduced probe harness (exp45..exp62) skipped the virtual orientation provider (N00_UI_TOP_EDGE / pose provider), leaving the screen rotated so its keyboard-probe-coordinate taps hit nothing (exp62 before-tap/after-tap screenshots identical); its \"no show path\" logs are void. Also, probe-im3 (which added sceneManager/textInteractionFlags/isAutoSipEnabled/QFocusEvent::reason/QObject::connect interpositions) crashed the Notes app at the tap (run.NKwrdA editor frame = Home; app-notes gone); the probe was narrowed to probe-im2/im4/im5/im6, which did not crash. Interposing QApplication::notify stalled the M booster prewarm and was removed. Temporary repo edits for these probes were restored; tree clean.",
+   "show_path_probe_real_flow": "Temporary probe-only LD_PRELOAD libraries (n00-probe-im2/im4/im5/im6, guest /tmp/n00-im-probe.log, repo restored afterwards) in real --launcher-headless-diagnostic runs. After the editor tap: MInputContext::setFocusWidget(view) -> GlibDBusIMServerProxy::activateContext + updateWidgetInformation -> QApplication::inputContext/focusWidget (same view) -> MInputContext::setFocusWidget(view) -> updateWidgetInformation -> MInputMethodState::requestSoftwareInputPanel -> Maliit::requestInputMethodPanel -> MInputContext::filterEvent(type 199 RequestSoftwareInputPanel) -> GlibDBusIMServerProxy::showInputMethod. No dbus_connection_send or dbus_message_new_method_call followed; dlsym real symbols verified non-null (no REALNULL lines). Later the proxy reconnects: connectToDBus -> address Get -> openDBusConnection -> dbus_g_proxy_new_for_peer -> MInputContext::onDBusConnection about 44 s after the tap (timestamps in probe-im5 run.l9xHnc: tap t=1797791404, connectToDBusFailed t=1797791423, connectToDBus t=1797791429, openDBusConnection/onDBusConnection t=1797791448). Hypothesis: the D-Bus-glib private connection created during M-booster prewarm is not usable at tap time.",
+   "root_cause": "With the QEMU -graphicssystem raster Exec argument, MComponentCachePrivate::canUseCachedApp() returned false and replaced the prewarmed MApplication after the M booster hand-over. Probe runs with timestamps showed a second MInputContext constructed in that window: its QDBus address lookup (Get org.maliit.server /org/maliit/server/address, 25 s timeout) did not get a reply while the first tap occurred, and a retry only opened the private connection ~50 s after the tap; showInputMethod was called with a null glib proxy. The recreated QApplication had a new event dispatcher that did not own the QtDBus QSocketNotifier objects created during prewarm. Cache reuse (no -graphicssystem argument) keeps the prewarmed application and its already connected input context; the first editor tap then sends the show request and the keyboard maps (run.Ou8nhs, and the probe-count check run.JlRfG3 with the same cache reuse reached the keyboard).",
+   "theme_side_effect": "With cache reuse the cached MTheme was constructed during prewarm with MTheme::RemoteTheme (ARM default) and MComponentData::reinit() does not apply the parsed -local-theme theme service; remote theme pixmap delivery is unavailable in this QEMU environment, so all pixmaps drew as the red invalid-pixmap fill (verified in run.JlRfG3). Interposing the MTheme constructors in the preloaded launcher adapter (maps RemoteTheme to LocalTheme) restores the local Blanco theme (run.BeEUei with a probe and run.Ou8nhs clean).",
+   "maliit_server_address_env": "The MALIIT_SERVER_ADDRESS FixedAddress override does not exist in the installed PR1.3 libminputcontext.so (no such string; only MALIIT_DEBUG and MIC_ENABLE_DEBUG exist), and setting it in the applauncherd environment had no effect (run.OXKqrt); the approach was reverted.",
+   "transition_black_frames": "run.Ou8nhs: show 20 samples / 0.26 s, hide-save 7 / 0.09 s, show-again 29 / 0.39 s, hide-cancel 5 / 0.06 s full-black frames; direct run.8pLBxg has 0. The same flash occurs with and without the theme shim (run.JlRfG3 red-theme motion samples: show 19, hide 5, show-again 29, hide-cancel 5). X11 window geometry/map state of Notes, keyboard and the pid-0 overlay window matches the direct baseline at every observation. Cause not yet identified.",
+   "transition_investigation": "Round 7: X11 property comparison between a direct baseline (run.uY3tE8, PASS) and the original-mode run (run.KaV9tG) found one real difference: the Notes windows carry _MEEGOTOUCH_WM_INVOKED_BY = 0 in original mode (set by MComponentCache::mApplicationWindow()->reinit()->updateChainTaskData()) and the property is absent in direct mode; original also leaves hidden cache windows (componentcache_pre_initialized_mapplication from the replacement booster-m, two mdeclarativecache_pre_initialized_qapplication windows) that direct lacks. Deleting _MEEGOTOUCH_WM_INVOKED_BY from every notes window at each X11 inspection (run.7Jky6x) did not change the black flash (show 19/365, hide-save 6/233, show-again 28/236, hide-cancel 5/159 samples), so that property is not the cause. X11 mapped-window set and active window are unchanged across the flash (winlog run.lef9C3); compositor owner does not change (no restart).",
+   "transition_investigation_round8": "Compositor animation/matrix helper ruled out: run.Pe5MxH with --compositor-animations off (no n00-compositor-matrices.so preload, no N00_ANIMATIONS markers; used the same --launcher-headless-diagnostic flow with a temporary flag change) still completed all 8 keyboard stages and failed the same black-frame gate (show 19/395, hide-save 5/247, show-again 29/246, hide-cancel 4/171; maximum_black_pixels 414720). The flash is therefore not produced by the matrices helper; it is tied to the original-launcher path itself (Notes page transition/keyboard show) and remains unexplained.",
+   "transition_investigation_round9": "Compositor trace probe (LD_PRELOAD next to the matrices helper; interposed non-virtual MCompositeManagerPrivate::possiblyUnredirectTopmostWindow/enableCompositing/showOverlayWindow/displayOff, MTexturePixmapItem::enableDirectFbRendering/enableRedirectedRendering, MCompositeWindow::setVisible/showWindow/beginAnimation/endAnimation/q_fadeIn, MTexturePixmapPrivate::paint and glClear; log gated by a file created at keyboard-prepare; probe-only edits reverted). Original original-mode run run.xyoz8T fails the same gate (show black 20 samples, hide-save 5, show-again 26, hide-cancel 4, maximum 414720 black px). Direct baseline run.WFfsA7 passes the keyboard motion gate (0 black samples in all four stages). Result: the compositor state sequences around every keyboard stage are structurally identical in both modes (new probe lines: empty 82 vs 81, editor 26 vs 27, typed 24 vs 24, deleted 3 vs 3, symbols 0 vs 0, saved 11 vs 11, again 28 vs 31, returned 114 vs 110): same SETVISIBLE toggles, same UNREDIRECT r=0/1, REDIRECTED, ENABLE_COMPOSITING, OVERLAY show, ENDANIMATION/DIRECTFB and FRAME counts. During the show stage both runs are in compositor \"direct FB rendering\" mode (overlay hidden, compositing off) after ~0.4-0.9 s of setup; the page transition then runs with no compositor glClear frames at all in either run (only the procedurally identical window/frame events). The full-black flash occurs inside that quiet direct-rendered interval: original frames are editor-without-cursor (0.11 s) -> full black (0.30 s) -> same editor-without-cursor (0.04 s) -> keyboard (0.72 s after transition end); direct frames are editor-with-cursor immediately after the transition (0.36 s + 0.61 s) -> keyboard (0.98 s after transition end). So the flash is not a compositor scene clear, overlay switch, unredirect decision, displayOff, or animation-helper artefact: the compositor does exactly the same thing in both modes; the difference is inside the direct-rendered app/input-method timeline (original focuses the editor later and shows the keyboard sooner).",
+   "superseded_result": "The earlier run.cS2u9V (keyboard map=0) and the round-5 probe conclusion that showInputMethod was a no-op are superseded by the MApplication-recreation root cause and the cache-reuse fix."
+  },
+  "previous_runs_after_round1_hardening": {
+   "run.uMbIT1/ui": "original English joint PASS before second-review hardening — superseded by run.v5YvwC/ui",
+   "run.Nq0uGa/ui": "original Chinese Pinyin PASS before second-review hardening — superseded by run.ENcOsD/ui",
+   "run.zWTqnW/ui": "original Calculator PASS before second-review hardening — superseded by run.KivbSS/ui",
+   "run.j74PVS/ui": "default direct usability PASS before second-review hardening — superseded by run.4lYrXo/ui"
+  },
+  "previous_runs_after_round2_hardening": {
+   "run.v5YvwC/ui": "original English joint PASS before third-review hardening — superseded by run.r2Sw2D/ui",
+   "run.ENcOsD/ui": "original Chinese Pinyin PASS before third-review hardening — superseded by run.nEcfFp/ui",
+   "run.KivbSS/ui": "original Calculator PASS before third-review hardening — superseded by run.2Txk23/ui",
+   "run.4lYrXo/ui": "default direct usability PASS before third-review hardening — superseded by run.c4TGI8/ui"
+  },
+  "previous_runs_after_round3_hardening": {
+   "run.r2Sw2D/ui": "original English joint PASS before fourth-review hardening — superseded by run.fQaCZH/ui",
+   "run.nEcfFp/ui": "original Chinese Pinyin PASS before fourth-review hardening — superseded by run.S33vGl/ui",
+   "run.2Txk23/ui": "original Calculator PASS before fourth-review hardening — superseded by run.v2QXDr/ui",
+   "run.c4TGI8/ui": "default direct usability PASS before fourth-review hardening — superseded by run.vcyim2/ui"
+  }
+ }
+}

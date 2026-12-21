@@ -133,7 +133,14 @@ inspect_keyboard_notes() {
     tr '\000' '\n' < "/proc/$notes_pid/environ" | grep '^QT_IM_MODULE=MInputContext$' || return 1
     grep -q '/usr/lib/qt4/plugins/inputmethods/libminputcontext.so$' "/proc/$notes_pid/maps" || return 1
     printf 'N00_NOTES_INPUT_CONTEXT_MAPPED\n'
-    perl /tmp/n00-shell-x11.pl
+    # Never let the successful database read below hide a failed or partial
+    # X11 report.  Capture the inspector status explicitly so it propagates
+    # even if this function is called from an environment with set -e off.
+    x11_rc=0
+    perl /tmp/n00-shell-x11.pl || x11_rc=$?
+    if [ "$x11_rc" -ne 0 ]; then
+        return "$x11_rc"
+    fi
     # The inspector only opens the real Notes database with SQLITE_OPEN_READONLY.
     /tmp/n00-ui-helpers/keyboard-notes-read
 }

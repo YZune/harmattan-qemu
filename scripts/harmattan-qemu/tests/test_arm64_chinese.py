@@ -89,13 +89,13 @@ def stage_block(stage, notes_pid=400):
             f'{KEYBOARD.NOTES_MD5}  /usr/bin/notes\n' +
             f'{KEYBOARD.NOTES_MD5}  /proc/{notes_pid}/exe\n' +
             'QT_IM_MODULE=MInputContext\nN00_NOTES_INPUT_CONTEXT_MAPPED\n' +
-            f'N00_X11_ACTIVE id={active}\n')
-    if stage != 'returned':
-        text += (f'N00_X11_WINDOW id={active} map=2 geometry=864x480+0+0 pid={notes_pid} '
-                 'class=6e6f746573004e6f74657300\n')
+            f'N00_X11_ACTIVE id={active}\nN00_X11_CLIENTS ' +
+            ('00000020,00000010\n' if stage == 'returned' else '00000010,00000020\n') +
+            f'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid={notes_pid} '
+            'class=6e6f746573004e6f74657300\n')
     if saved:
         text += f'N00_NOTES_TEXT_HEX {CHINESE.PINYIN_HEX}\n'
-    text += (f'N00_NOTES_COUNT {int(saved)}\nN00_KEYBOARD_EXIT_{stage}_0\n'
+    text += (f'N00_NOTES_COUNT {int(saved)}\nN00_X11_INSPECT_OK\nN00_KEYBOARD_EXIT_{stage}_0\n'
              f'N00_KEYBOARD_DONE_{stage}\n')
     return text
 
@@ -419,6 +419,62 @@ class ChinesePinyinTests(unittest.TestCase):
             with self.subTest(bad=bad[:60]):
                 with self.assertRaises(ValueError):
                     self.validate(bad, images)
+
+    def test_x11_completion_marker_and_mapped_window_count(self):
+        images = frames()
+        # The saved text stays intact in both faults; only the X11 evidence
+        # differs, so the completion marker itself must be required exactly once.
+        for bad in (notes().replace(b'N00_X11_INSPECT_OK\n', b'', 1),
+                    notes().replace(b'N00_X11_INSPECT_OK\n',
+                                    b'N00_X11_INSPECT_OK\nN00_X11_INSPECT_OK\n', 1)):
+            with self.subTest(bad=bad[:60]):
+                with self.assertRaisesRegex(ValueError, 'X11 inspection incomplete'):
+                    self.validate(bad, images)
+        base_block = (b'N00_X11_CLIENTS 00000010,00000020\n'
+                      b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n')
+        for geometry in ('854x480+0+0', '864x480+-8+0', '864x480+0+-8'):
+            with self.subTest(geometry=geometry):
+                duplicate = notes().replace(
+                    base_block,
+                    b'N00_X11_CLIENTS 00000010,00000020,00000030\n'
+                    b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n' +
+                    f'N00_X11_WINDOW id=00000030 map=2 geometry={geometry} '
+                    'pid=400 class=6e6f746573004e6f74657300\n'.encode(), 1)
+                with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
+                    self.validate(duplicate, images)
+        helper = notes().replace(
+            b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n',
+            b'N00_X11_WINDOW id=00000030 map=0 geometry=432x192+-8+0 pid=400 class=6e6f746573004e6f74657300\n'
+            b'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n', 1)
+        self.validate(helper, images)
+        unmanaged = notes().replace(b'N00_X11_CLIENTS 00000010,00000020\n',
+                                    b'N00_X11_CLIENTS 00000010\n', 1)
+        with self.assertRaisesRegex(ValueError, 'not managed'):
+            self.validate(unmanaged, images)
+
+    def test_notes_stacking_order_must_put_notes_above_home(self):
+        images = frames()
+        good = notes()
+        self.validate(good, images)
+        ime_class = '6d6565676f2d696d2d7569736572766572004d6565676f2d696d2d756973657276657200'
+        for stage in CHINESE.STAGES:
+            block = stage_block(stage)
+            old = ('N00_X11_CLIENTS 00000020,00000010\n' if stage == 'returned'
+                   else 'N00_X11_CLIENTS 00000010,00000020\n')
+            new = ('N00_X11_CLIENTS 00000010,00000020\n' if stage == 'returned'
+                   else 'N00_X11_CLIENTS 00000020,00000010\n')
+            bad = good.replace(block.encode(), block.replace(old, new, 1).encode(), 1)
+            with self.subTest(stage=stage):
+                with self.assertRaisesRegex(ValueError, 'below'):
+                    self.validate(bad, images)
+        # The input method window may remain above Notes while typing.
+        block = stage_block('layout_en')
+        ime = block.replace('N00_X11_CLIENTS 00000010,00000020\n',
+                            'N00_X11_CLIENTS 00000010,00000020,00000030\n', 1).replace(
+            'N00_X11_INSPECT_OK\n',
+            'N00_X11_WINDOW id=00000030 map=2 geometry=864x480+0+0 pid=363 class='
+            + ime_class + '\nN00_X11_INSPECT_OK\n', 1)
+        self.validate(good.replace(block.encode(), ime.encode(), 1), images)
 
     def test_keyboard_layout_candidate_and_pin_checks(self):
         images = frames()

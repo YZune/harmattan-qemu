@@ -70,6 +70,9 @@ KEYBOARD_SPEC.loader.exec_module(keyboard)
 CHINESE_SPEC = importlib.util.spec_from_file_location('chinese', Path(__file__).with_name('arm64-chinese.py'))
 chinese = importlib.util.module_from_spec(CHINESE_SPEC)
 CHINESE_SPEC.loader.exec_module(chinese)
+LAUNCHER_SPEC = importlib.util.spec_from_file_location('launcher', Path(__file__).with_name('arm64-launcher.py'))
+launcher = importlib.util.module_from_spec(LAUNCHER_SPEC)
+LAUNCHER_SPEC.loader.exec_module(launcher)
 NETWORK_SPEC = importlib.util.spec_from_file_location('network', Path(__file__).with_name('arm64-network.py'))
 network = importlib.util.module_from_spec(NETWORK_SPEC)
 NETWORK_SPEC.loader.exec_module(network)
@@ -340,6 +343,8 @@ def main():
     parser.add_argument("--exercise-calculator", action="store_true", help="diagnose a real Home tap launching Calculator; not app acceptance")
     parser.add_argument("--exercise-transitions", action="store_true", help="sample app open/return/resume intermediate RAM frames; not display FPS")
     parser.add_argument("--measure-performance", action="store_true", help="bounded CPU and guest framebuffer observations using the Calculator workflow; not FPS")
+    parser.add_argument('--launcher', choices=('direct', 'original'), default='direct',
+                        help='application dispatch: existing QEMU direct invoker (default) or original PR1.3 invoker/applauncherd/M booster')
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -390,6 +395,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
         parser.error('profiles require interactive mode and the launcher\'s private base/image tool')
     if not args.profile and (args.profile_base or args.profile_image_tool):
         parser.error('profile inputs require a profile directory')
+    if args.launcher == 'original' and args.profile:
+        parser.error('the original PR1.3 launcher requires a disposable snapshot; unset the persistent profile')
     if args.boot_animation and not args.interactive:
         parser.error('boot presentation is only used by interactive Cocoa startup')
     if args.exercise_keyboard and (args.interactive or args.rotation != 270 or args.measure_performance or not args.exercise_transitions):
@@ -451,6 +458,17 @@ def run_session(args, command, linux_on, live_bridge, parser):
         parser.error('animation adaptation requires System UI and a separate non-performance regression')
     if systemui_on and args.measure_performance:
         parser.error('System UI requires its own non-performance regression; historical performance baselines are unchanged')
+    if args.launcher == 'original':
+        if linux_on:
+            parser.error('the original applauncherd launcher is a macOS/Cocoa guest experiment only')
+        if not (systemui_on and keyboard_on):
+            parser.error('the original applauncherd launcher requires the original System UI and Maliit keyboard')
+        if splash_on:
+            parser.error('the original launcher does not use the QEMU direct-invoker splash adapter')
+        if (args.power != 'off' or args.media_library or args.call_simulation == 'on'
+                or args.lockscreen == 'on' or args.exercise_startup_input or args.exercise_input
+                or args.verify_input or args.verify_desktop):
+            parser.error('the original launcher is limited to the Calculator/Notes diagnostics in this stage')
     host_validator = partial(systemui.validate_host if systemui_on else validate_desktop_host,
                              renderer=args.host_renderer)
     ui_service = {'enabled': systemui_on}
@@ -472,10 +490,13 @@ def run_session(args, command, linux_on, live_bridge, parser):
     ui_power.validate_configuration(args.power, system_ui=systemui_on,
         profile=args.profile, environment=os.environ, command=command)
     power_on = args.power == 'sdk-bme'
-    overlap_home = not linux_on and keyboard_on and args.startup_waits == 'ready'
+    overlap_home = (not linux_on and keyboard_on and args.startup_waits == 'ready'
+                    and args.launcher != 'original')
     # SDK power, software rendering and the session with original media
     # credentials can first receive the root event when Home maps.
-    early_home = overlap_home or power_on or linux_on or (args.media_library and animations_on)
+    early_home = (overlap_home or power_on or linux_on or (args.media_library and animations_on))
+    if args.launcher == 'original':
+        early_home = False
     if power_on and args.startup_waits != 'ready':
         parser.error('SDK BME requires ready startup checks')
     power_info = {'enabled': power_on, 'mode': args.power, 'full_services': False}
@@ -530,6 +551,12 @@ def run_session(args, command, linux_on, live_bridge, parser):
         chinese_payloads, metadata = chinese.prepare()
         helper_payloads.update(chinese_payloads)
         chinese_info.update(metadata)
+    launcher_info = {'mode': args.launcher}
+    if args.launcher == 'original':
+        checkpoint()
+        launcher_payloads, metadata = launcher.prepare()
+        helper_payloads.update(launcher_payloads)
+        launcher_info.update(metadata)
     pinyin_result = None
     if splash_on:
         checkpoint()
@@ -811,6 +838,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 serial.sendall(b'export N00_UI_KEYBOARD=1\n')
             if args.chinese:
                 serial.sendall(b'export N00_UI_CHINESE=1\n')
+            if args.launcher == 'original':
+                serial.sendall(b'export N00_UI_LAUNCHER=original\n')
             if os.environ.get('HARMATTAN_UI_GCONF_REPORT') == '1':
                 serial.sendall(b'export N00_UI_GCONF_REPORT=1\n')
             if os.environ.get('HARMATTAN_UI_GCONF_SEED') == '1':
@@ -989,8 +1018,21 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     keyboard_info['startup'] = keyboard.validate_serial(ime_data, minimum_reports=1)
                     record_span('service.home_and_input_method' if overlap_home
                                 else 'service.input_method_start', ime_started)
+                if phase == 'compositor' and args.launcher == 'original':
+                    launcher_started = time.monotonic()
+                    serial.sendall(b"sh /tmp/n00-shell-guest.sh launcher-start; "
+                                   b"printf '\\nN00_LAUNCHER_START_EXIT_%s\\nN00_LAUNCHER_START_DONE\\n' $?\n")
+                    wait_line(b'N00_LAUNCHER_START_DONE')
+                    launcher_data = (out / 'serial.log').read_bytes().replace(b'\r', b'')
+                    if re.findall(rb'^N00_LAUNCHER_START_EXIT_(\d+)$', launcher_data, re.M) != [b'0']:
+                        raise ValueError('original applauncherd startup failed')
+                    launcher_info['startup'] = launcher.validate_start(launcher_data)
+                    record_span('service.launcher_start', launcher_started, parent='phases.compositor')
+                    print('LAUNCHER: original applauncherd + M booster ready; daemon pid=' +
+                          str(launcher_info['startup']['daemon_pid']), flush=True)
             if power_on:
                 ui_power.run_phase(serial, wait_line, out, 'settled', power_info)
+            launcher_pid = launcher_info.get('startup', {}).get('daemon_pid')
             runtime_validation_started = time.monotonic()
             if systemui_on:
                 ui_service['runtime'] = systemui.validate_serial((out / 'serial.log').read_bytes())
@@ -1020,7 +1062,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 orientation.run_probe(qmp, serial, wait_line, capture, display, args.rotation)
             if args.exercise_pinyin:
                 home = validate_desktop_serial((out / 'serial.log').read_bytes(), with_input=True)
-                pinyin_result = {'passed': False,
+                pinyin_result = {'passed': False, 'launcher': launcher_info,
                     'scope': 'original Notes/Maliit/Sogou Pinyin typing, candidate commit, save and saved text; disposable snapshot'}
                 try:
                     pinyin_result['probe'] = chinese.run_probe(qmp, serial, wait_line, capture, display,
@@ -1031,7 +1073,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     pinyin_result['service'] = service
                     frames = {stage: raw_frame('pinyin-' + stage) for stage in chinese.STAGES}
                     pinyin_result['notes'] = chinese.validate_notes(serial_data, home, frames,
-                        expected_ime_pid=service['pid'])
+                        expected_ime_pid=service['pid'], launcher_mode=args.launcher,
+                        launcher_pid=launcher_pid)
                     expected_pids = {
                         'meegotouchhome': home['pids']['meegotouchhome'],
                         'mcompositor': home['pids']['mcompositor'],
@@ -1060,14 +1103,20 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     (out / 'chinese-result.json').write_text(json.dumps(pinyin_result, indent=2) + '\n')
             if args.exercise_keyboard:
                 home = validate_desktop_serial((out/'serial.log').read_bytes(), with_input=True)
-                keyboard_result = {'passed':False, 'scope':'original Notes/Maliit touch input, real saved text and popup repaint; disposable snapshot'}
+                keyboard_result = {'passed':False, 'launcher': launcher_info,
+                    'scope':'original Notes/Maliit touch input, real saved text and popup repaint; disposable snapshot'}
                 try:
                     keyboard_result['timing'] = keyboard.run_probe(qmp, serial, wait_line, capture, display,
                         args.rotation, out, drain, performance)
                     keyboard_info['runtime'] = keyboard.validate_serial((out/'serial.log').read_bytes(), minimum_reports=12)
                     keyboard_result['service'] = keyboard_info
                     keyboard_result['notes'] = keyboard.validate_notes((out/'serial.log').read_bytes(), home,
-                        {stage:raw_frame('keyboard-'+stage) for stage in keyboard.STAGES})
+                        {stage:raw_frame('keyboard-'+stage) for stage in keyboard.STAGES},
+                        launcher_mode=args.launcher, launcher_pid=launcher_pid)
+                    keyboard_result['resume'] = keyboard.validate_resume(
+                        (out/'serial.log').read_bytes(), home,
+                        keyboard_result['notes']['notes_pid'], keyboard_result['notes']['window'],
+                        launcher_mode=args.launcher, launcher_pid=launcher_pid)
                     home_frames = guest_clock.compare_home_frames(raw_frame('settled'), raw_frame('keyboard-returned'), systemui_on and clock_on)
                     if not home_frames['content_equal']:
                         raise ValueError('Notes did not restore original Home content')
@@ -1082,6 +1131,24 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     raise
                 finally:
                     (out/'keyboard-result.json').write_text(json.dumps(keyboard_result,indent=2)+'\n')
+            if args.exercise_keyboard and args.exercise_transitions and args.launcher == 'original':
+                # The original-launcher validators describe one application per
+                # launcher audit period.  The Calculator transition exercise
+                # therefore starts from an initial launcher state: close the
+                # keyboard application and clear only the adapter audit lines
+                # recorded for the completed keyboard phase.  applauncherd and
+                # its four prewarmed boosters stay running.
+                serial.sendall(b"kill $(pidof notes) 2>/dev/null; i=0; "
+                               b"while pidof notes >/dev/null 2>&1 && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; "
+                               b": > /tmp/n00-launcher-compat.log; sleep 1; "
+                               b"printf '\\nN00_KEYBOARD_APP_STATE %s\\n' \"$(pidof notes 2>/dev/null || echo gone)\"; "
+                               b"printf '\\nN00_KEYBOARD_APP_CLOSED\\n'\n")
+                wait_line(b'N00_KEYBOARD_APP_CLOSED')
+                closed = re.findall(rb'^N00_KEYBOARD_APP_STATE ([^\n]*)$',
+                                    (out / 'serial.log').read_bytes().replace(b'\r', b''), re.M)
+                if closed != [b'gone']:
+                    raise ValueError('keyboard application did not close before the Calculator transition exercise')
+                print('KEYBOARD: app closed for the Calculator transition phase', flush=True)
             if args.exercise_calculator:
                 validate_desktop_serial((out / 'serial.log').read_bytes(), with_input=True)
                 if args.measure_performance:
@@ -1152,6 +1219,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
                     'clock': clock_info,
                     'input_method': keyboard_info,
                     'chinese': chinese_info,
+                    'launcher': launcher_info,
                     'gconf_session': gconf_session_info,
                     'audio': audio_output.info if audio_output else {'enabled': False},
                     'media_library': media_info,
@@ -1333,6 +1401,7 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 "clock": clock_info,
                 "input_method": keyboard_info,
                 "chinese": chinese_info,
+                "launcher": launcher_info,
                 "audio": audio_output.info if audio_output else {"enabled": False},
                 "media_library": media_info,
                 "ca_certificates": ca_info,
@@ -1397,7 +1466,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
                 try:
                     serial_data = (out / 'serial.log').read_bytes()
                     home = validate_desktop_serial(serial_data, with_input=True)
-                    app_result['guest'] = calculator.validate_serial(serial_data, home)
+                    app_result['guest'] = calculator.validate_serial(serial_data, home,
+                        launcher_mode=args.launcher, launcher_pid=launcher_pid)
                     if splash_on:
                         splash_info['runtime'] = splash.validate_serial(serial_data, splash_info,
                             application_pid=app_result['guest']['pid'], minimum_reports=8)
