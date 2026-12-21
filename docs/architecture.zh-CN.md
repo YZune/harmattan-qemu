@@ -64,7 +64,7 @@
 
 可选的[简体中文会话](chinese.zh-CN.md)通过限定范围的客体设置和宿主验证器恢复 PR1.3 语言、MHei 字体、搜狗引擎映射及英语/拼音双键盘选择；不改动 QEMU 或 DGLES 源码。
 
-可选的[原版 PR1.3 启动服务阶段](launcher.zh-CN.md)加入 QEMU 专用凭证适配器，为原版 invoker、applauncherd 与 M Booster 提供独立的启动/身份路径，仅限 Calculator 与 Notes。宿主验证器锁定组件摘要，并要求 booster 模块映射、每次观察只有一个已映射且受管的 X11 窗口（先按 PID 与 WM_CLASS 统计再检查几何，包括带符号偏移）、完整的 X11 检查标记、每个审计周期恰好一个应用授权，以及有序的不可变 invoker 审计历史：单实例重按只新增一个此前未出现过的正数 invoker PID，同时保留原应用 PID 与窗口（已验证的 invoker 可在两次观察之间退出）；默认 direct-invoker 路径不变。本阶段已在 Calculator 与 Notes 上验证；共享主题、splash 与性能配对仍不在范围，且启动器会在打开档案前拒绝持久化用户档案。
+可选的[原版 PR1.3 启动服务阶段](launcher.zh-CN.md)加入 QEMU 专用凭证适配器，为原版 invoker、applauncherd 与 M Booster 提供独立的启动/身份路径，仅限 Calculator 与 Notes。宿主验证器锁定组件摘要，并要求 booster 模块映射、每次观察只有一个已映射且受管的 X11 窗口（先按 PID 与 WM_CLASS 统计再检查几何，包括带符号偏移）、完整的 X11 检查标记、Notes 位于 Home 之上 / 返回 Home 后 Home 位于 Notes 之上的受管堆叠顺序、每个审计周期恰好一个应用授权，以及有序的不可变 invoker 审计历史：单实例重按只新增一个此前未出现过的正数 invoker PID（不能是该周期内更早已存活的 invoker PID，也不能是 Home、应用、守护进程或 booster 的 PID），同时保留原应用 PID 与窗口（已验证的 invoker 可在两次观察之间退出）；默认 direct-invoker 路径不变。本阶段已在 Calculator 与 Notes 上验证；共享主题、splash 与性能配对仍不在范围，且启动器会在打开档案前拒绝持久化用户档案。
 
 [开机画面](boot-animation.zh-CN.md)使用独立 Cocoa 覆盖层，从私有磁盘克隆读取原版视频，保留真实客体像素、QMP 截图与启动验证。它不启用应用 splash 合成，也不表示完整恢复了量产机启动和服务图。
 

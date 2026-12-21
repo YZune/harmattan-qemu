@@ -136,10 +136,14 @@ applauncherd 会 fork 一个新的 booster，其任务名会短暂仍是 `applau
 返回非零状态时命令会在 Notes 数据库读取之前失败。映射的 Notes 与 Calculator 窗口先按
 PID 与 WM_CLASS 统计（包括 `864x480+-8+0` 这类带符号/负偏移的几何），再检查精确的 XID、
 864×480 几何、前台与堆叠顺序：每次观察要求恰好一个映射且受管的窗口，未映射辅助窗口不计入。
+对 Notes 还校验受管客户端堆叠顺序（自底向上）：Notes 激活时必须位于 Home 之上，`returned`
+时 Home 必须位于 Notes 之上，原版与 direct 模式均如此；输入法窗口在输入时可以留在 Notes 之上。
 审计历史在同一个应用审计周期的全部观察上检查（键盘周期在 Calculator 周期开始前结束）：
 恰好一个匹配的 `event=app` 授权；首次观察恰好为一个 invoker 激活加该授权；之后的观察必须
 按精确前缀扩展有序的不可变 `(event, name, value, exe_md5)` 列表。只有重按可以新增一个
-invoker 事件，且其 PID 必须为正、此前从未在该审计周期出现过；短命 invoker 可以在一个采样
+invoker 事件，且其 PID 必须为正、此前从未在该审计周期出现过（既不在审计事件中，也不在更早
+观察的存活 invoker 进程中），并且不得与 boosted 应用、守护进程、booster 或 Home 的 PID 冲突；
+仍在运行的 Home PID 即使带有锁定摘要也不能充当已退出 invoker。短命 invoker 可以在一个采样
 中存活、到下一个采样已退出（`live` 由每个采样单独推导，不属于不可变历史），但每个采样仍
 校验存活进程身份与已退出 invoker 的摘要证据。
 
@@ -152,25 +156,25 @@ invoker 事件，且其 PID 必须为正、此前从未在该审计周期出现�
 | 启动身份 | 通过——守护进程 + e/m/q/d booster、M booster 中的 Qt 预热、booster→daemon 的 PPID、锁定二进制、`/tmp/boost*` socket、点击前无应用。 |
 | Calculator 冷启动 | 通过——Home 图标点击经由原版 invoker（适配器授权）→ applauncherd → M booster。boosted PID/exe（`applauncherd.bin`）、应用模块映射、同一 PID 与 X11 窗口归属通过校验；`ZERO_RGB` 与锁定的原版 Calculator 画面一致。 |
 | Calculator `2 + 3 = 5` 与返回 | 通过——`FIVE_RGB` 锁定画面一致，边缘滑动返回原版 Home 画面。 |
-| Calculator 同实例恢复 | 通过——返回 Home 后点击 Calculator 图标会启动第二个原版 invoker，快照的 `--single-instance` 路径由锁定的 single-instance 插件抬升已有窗口（`01000002`，PID 仍为 484）。激活 invoker（PID 2535；联合运行中为 6169）会记录带锁定可执行文件摘要的事件，且在有序 invoker 历史中必须是一个新的独立事件；它可以在 `reopened` 采样时仍存活、到 `final` 时已正常退出，只要每个采样的进程证据有效且不可变审计字段一致。最后的边缘滑动返回 Home。 |
-| 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场，以及同样的 Notes 重按恢复检查）保持通过（`run.4lYrXo`：`PASS: original keyboard, Notes, Calculator transitions and GPU`，运动门禁 `black_free=True`）。 |
+| Calculator 同实例恢复 | 通过——返回 Home 后点击 Calculator 图标会启动第二个原版 invoker，快照的 `--single-instance` 路径由锁定的 single-instance 插件抬升已有窗口（`00e00002`，PID 仍为 484）。激活 invoker（PID 2538；联合运行中为 6300）会记录带锁定可执行文件摘要的事件，且在有序 invoker 历史中必须是一个新的独立事件；它可以在 `reopened` 采样时仍存活、到 `final` 时已正常退出，只要每个采样的进程证据有效且不可变审计字段一致。最后的边缘滑动返回 Home。 |
+| 默认路径 | 通过——原版模式观察会拒绝 direct `/usr/bin/invoker` 片段，原有 `--usability-headless-diagnostic`（键盘、Notes 保存、Calculator 转场，以及同样的 Notes 重按恢复检查）保持通过（`run.c4TGI8`：`PASS: original keyboard, Notes, Calculator transitions and GPU`，运动门禁 `black_free=True`）。 |
 | 持久化档案防护 | 通过——锁屏关闭时，`--launcher-headless-diagnostic` 配合 `HARMATTAN_USER_PROFILE` 会在运行目录创建前被 shell 启动器以退出码 2 拒绝；`--launcher original --profile ...` 会在输出目录或档案打开前被 Python 控制器以退出码 2 拒绝。临时档案树的字节、权限与 mtime 均保持不变；direct 启动器不受此防护影响。 |
 | X11 检查失败传播 | 通过——`keyboard-inspect` 直接调用 `inspect_keyboard_notes`，该函数在数据库读取之前返回 `perl /tmp/n00-shell-x11.pl` 的退出状态；宿主桩脚本以真实客体 shell 源码运行部分 X11 报告并退出 17，观察到退出 17、数据库辅助程序未运行、也未输出启动器状态。英文、中文与恢复验证器都要求每次观察恰好一个 `N00_X11_INSPECT_OK`。 |
-| 不可变 invoker 历史 | 通过——同一审计周期的全部观察都按有序不可变审计事件比较：恰好一个匹配的 `event=app` 授权，首次观察恰为一个 invoker 激活加该授权，之后的观察必须按精确前缀扩展；只有重按新增一个 invoker 事件，且其 PID 为正并在该周期内从未出现（Notes 1026 → 1026 + 4238；Calculator 4980 → 4980 + 6169）。已验证 invoker 在 `reopened` 存活、`final` 已退出时通过（只比较 PID、事件顺序与可执行文件摘要等不可变字段）；缺失/重复/过期事件、重复授权、历史丢失、PID 重现、非法 PID 或篡改摘要对两个应用都会失败。Notes 与 Calculator 之间的审计周期会重置。 |
+| 不可变 invoker 历史 | 通过——同一审计周期的全部观察都按有序不可变审计事件比较：恰好一个匹配的 `event=app` 授权，首次观察恰为一个 invoker 激活加该授权，之后的观察必须按精确前缀扩展；只有重按新增一个 invoker 事件，且其 PID 为正并在该周期内从未出现（Notes 1014 → 1014 + 4369；Calculator 5111 → 5111 + 6300）。更早观察中的存活 invoker 进程 PID 会与审计事件一并跟踪：重按 PID 若在首个审计事件之前已作为 invoker 进程运行则失败；每个采样的 invoker 身份都排除 Home PID（带锁定摘要但使用仍在运行的 Home PID 的已退出 invoker 事件会失败）。已验证 invoker 在 `reopened` 存活、`final` 已退出时通过（只比较 PID、事件顺序与可执行文件摘要等不可变字段）；缺失/重复/过期事件、重复授权、历史丢失、PID 重现、非法 PID、Home PID 冲突或篡改摘要对两个应用都会失败。Notes 与 Calculator 之间的审计周期会重置。 |
 | Calculator 映射窗口证据 | 通过——Calculator 映射窗口与 Notes 共用同一助手，先按 PID/类统计再检查几何：第二个受管的映射 Calculator 窗口（`854x480+0+0`、`864x480+-8+0`、`864x480+0+-8`、`480x864+0+0`）会被拒绝，即使原 XID 仍保持焦点与置顶；单一错误几何窗口、未受管窗口和错误堆叠顺序会被拒绝；未映射辅助窗口不计入。 |
-| Notes 映射窗口统计 | 通过——映射的 Notes 窗口先按 PID/类统计（包括 `864x480+-8+0`、`864x480+0+-8` 等负偏移），再检查几何：每次观察恰好要求一个映射且受管的 Notes 窗口，随后校验其 ID、864×480 几何与前台状态。第二个不同尺寸或偏移的映射 Notes 窗口会被拒绝（`duplicate Notes window`）；未映射的辅助窗口不计入。 |
-| 经原版链的 Notes | 通过——boosted Notes（`run.v5YvwC` 中 PID 500）打开原版 “Add your first note” 画面与编辑器；点击编辑区后 Maliit 键盘窗口（`00a00002`）映射（`map=2`），探针输入 `Qemu` 并测得真实文本响应与 Backspace，保存的笔记从真实 Notes 数据库回读（`51656D75`），大写/小写/符号/重开键盘像素哈希与锁定布局一致，弹窗带干净，每个阶段的原版启动器/Notes 身份检查都通过。 |
-| Notes 同实例恢复 | 通过——键盘探针返回 Home 后再次点击 Notes 图标，经原版 invoker → applauncherd → `--single-instance` 链：同一个 boosted Notes 进程（`run.v5YvwC` 中 PID 500）和同一个 X11 窗口（`01000002`，`map=2`，864×480）回到前台，没有出现第二个 Notes 进程或窗口，保存的文本 `51656D75` 仍在真实 Notes 数据库中，且恢复观察的启动器状态通过 `validate_app_block`（新增第二个、独立的适配器 invoker 事件：PID 4238，锁定可执行文件摘要）。随后探针滑回 Home 并关闭 Notes 以执行 Calculator 转场。默认 direct 路径同样校验了这次重按（`run.4lYrXo` 中 PID 623、窗口 `01000002`）。 |
-| Notes 键盘显示/隐藏转场 | 通过——启用显示交接（见下文）后，严格的 show/hide 运动门禁在 `run.v5YvwC` 的四个转场中均为 0 个黑采样：show 0/350，hide-save 0/237，show-again 0/240，hide-cancel 0/161（最大非黑像素约 25k / 414720）。 |
-| Calculator 转场（原版模式） | 通过——原版启动器的 Calculator 转场探针在 `run.v5YvwC` 的四个阶段都有中间帧且 0 个黑采样：`open` 0/333，`return` 0/122，`restore` 0/88，`final` 0/122。整次运行以 `PASS: original keyboard, Notes, Calculator transitions and GPU` 结束。 |
-| 中文启动器运行 | 通过——`run.ENcOsD`（已启用显示交接）：原版启动器、System UI 字体、中文 locale/catalog 与 Sogou 拼音均在原版模式下完成校验；Maliit 键盘在全部 7 个拼音阶段映射，布局切换、候选与上屏正常，保存的笔记从真实 Notes 数据库回读为“你好”，每个阶段的启动器身份块通过，最终返回原版 Home 画面。 |
+| Notes 映射窗口统计 | 通过——映射的 Notes 窗口先按 PID/类统计（包括 `864x480+-8+0`、`864x480+0+-8` 等负偏移），再检查几何：每次观察恰好要求一个映射且受管的 Notes 窗口，随后校验其 ID、864×480 几何与前台状态。同时校验检查器的受管客户端堆叠顺序：Notes 激活时位于 Home 之上、`returned` 时 Home 位于 Notes 之上，覆盖英文、中文、原版恢复与 direct 恢复；输入法窗口输入时可以留在 Notes 之上；仅交换 Home/Notes 顺序而保持 active XID 不变会被拒绝。第二个不同尺寸或偏移的映射 Notes 窗口会被拒绝（`duplicate Notes window`）；未映射的辅助窗口不计入。 |
+| 经原版链的 Notes | 通过——boosted Notes（`run.r2Sw2D` 中 PID 488）打开原版 “Add your first note” 画面与编辑器；点击编辑区后 Maliit 键盘窗口（`00a00002`）映射（`map=2`），探针输入 `Qemu` 并测得真实文本响应与 Backspace，保存的笔记从真实 Notes 数据库回读（`51656D75`），大写/小写/符号/重开键盘像素哈希与锁定布局一致，弹窗带干净，每个阶段的原版启动器/Notes 身份检查都通过。 |
+| Notes 同实例恢复 | 通过——键盘探针返回 Home 后再次点击 Notes 图标，经原版 invoker → applauncherd → `--single-instance` 链：同一个 boosted Notes 进程（`run.r2Sw2D` 中 PID 488）和同一个 X11 窗口（`01000002`，`map=2`，864×480）回到前台，没有出现第二个 Notes 进程或窗口，保存的文本 `51656D75` 仍在真实 Notes 数据库中，且恢复观察的启动器状态通过 `validate_app_block`（新增第二个、独立的适配器 invoker 事件：PID 4369，锁定可执行文件摘要）。随后探针滑回 Home 并关闭 Notes 以执行 Calculator 转场。默认 direct 路径同样校验了这次重按（`run.c4TGI8` 中 PID 613、窗口 `01000002`）。 |
+| Notes 键盘显示/隐藏转场 | 通过——启用显示交接（见下文）后，严格的 show/hide 运动门禁在 `run.r2Sw2D` 的四个转场中均为 0 个黑采样：show 0/413，hide-save 0/263，show-again 0/261，hide-cancel 0/188（最大非黑像素约 25k / 414720）。 |
+| Calculator 转场（原版模式） | 通过——原版启动器的 Calculator 转场探针在 `run.r2Sw2D` 的四个阶段都有中间帧且 0 个黑采样：`open` 0/362，`return` 0/129，`restore` 0/96，`final` 0/130。整次运行以 `PASS: original keyboard, Notes, Calculator transitions and GPU` 结束。 |
+| 中文启动器运行 | 通过——`run.nEcfFp`（已启用显示交接）：原版启动器、System UI 字体、中文 locale/catalog 与 Sogou 拼音均在原版模式下完成校验；Maliit 键盘在全部 7 个拼音阶段映射，布局切换、候选与上屏正常，保存的笔记从真实 Notes 数据库回读为“你好”，每个阶段的启动器身份块通过，最终返回原版 Home 画面。 |
 
 ## 已解决：键盘显示/隐藏闪烁与 Calculator 冷启动黑屏间隙
 
 本阶段早先的草稿在严格的键盘 show/hide 运动门禁上失败：每次转场都有全黑帧
 （show 18–20 个采样，hide-save 5–7 个，show-again 26–29 个，hide-cancel 4–5 个；
 direct 基线为 0），并且 Calculator 冷启动在 Home 滑出后有约 0.55 s 的黑屏间隙。
-两者均已解决；复审后的记录运行 `run.v5YvwC` 通过所有门禁：
+两者均已解决；复审后的记录运行 `run.r2Sw2D` 通过所有门禁：
 
 - **键盘显示/隐藏。** 在软件 Xorg 上，全屏自合成的 Maliit 输入法窗口出现时，合成器的
   map 处理会先把应用窗口改为重定向再映射 IM 窗口，而不调用
@@ -180,8 +184,8 @@ direct 基线为 0），并且 Calculator 冷启动在 Home 滑出后有约 0.55
   `compositor-input-handoff-guest.c`）要解决的问题，默认可用性诊断也已用
   `--display-handoff on` 启用它；新的启动器诊断之前没有传这个选项。
   `--launcher-headless-diagnostic` 和 `--launcher-chinese-headless-diagnostic` 现在也
-  启用显示交接：严格的运动门禁在四个转场中均为 0 个黑采样（`run.v5YvwC`：
-  show 0/350，hide-save 0/237，show-again 0/240，hide-cancel 0/161），
+  启用显示交接：严格的运动门禁在四个转场中均为 0 个黑采样（`run.r2Sw2D`：
+  show 0/413，hide-save 0/263，show-again 0/261，hide-cancel 0/188），
   覆盖层交接完成 11 对，Maliit 窗口的输入交接完成 2 次（`N00_COMPOSITOR_INPUT_HANDOFF_*`）。
   临时合成器跟踪探针（预加载在 matrices 辅助库旁；已还原）此前已表明原版与 direct
   运行的合成器状态序列相同，排除合成器清屏、覆盖层切换、display-off 或动画辅助库。
@@ -190,7 +194,7 @@ direct 基线为 0），并且 Calculator 冷启动在 Home 滑出后有约 0.55
   splash 发布给合成器；在没有后续阶段 splash 适配的情况下，画面在 boosted Calculator
   首次绘制前会黑屏约 0.55 s。splash 不在本阶段范围，因此快照内的 Exec 行现在会去掉
   splash 参数，其余原版启动契约不变。之后 Calculator 转场探针在四个阶段都有中间帧且
-  0 个黑采样（`open` 0/333，`return` 0/122，`restore` 0/88，`final` 0/122）。
+  0 个黑采样（`open` 0/362，`return` 0/129，`restore` 0/96，`final` 0/130）。
 - 键盘阶段结束后，探针会从 Home 再次点击 Notes 图标（单实例恢复），然后关闭 Notes
   并只清除键盘阶段记录的适配器审计行，使 Calculator 转场从初始启动器状态开始
   （applauncherd 与四个预热 booster 保持运行）。
