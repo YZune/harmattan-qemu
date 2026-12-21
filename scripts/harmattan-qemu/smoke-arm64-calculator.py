@@ -176,6 +176,15 @@ def validate_serial(data, home, *, launcher_mode='direct', launcher_pid=None):
             'same_instance_resumed': True, 'home_returns': 2, 'observations': list(STAGES),
             'launcher_mode': launcher_mode}
     if launcher_mode == 'original':
+        # The audit log is cumulative: the re-tap after the first return to
+        # Home must append exactly one fresh invoker activation while keeping
+        # the boosted Calculator PID, window and single application grant.
+        # The final return to Home must not add another activation.
+        result['reactivation'] = launcher.validate_reactivation(
+            launcher_stages['returned'], launcher_stages['reopened'], 'calc', app_pid=int(app_pid))
+        if (launcher_stages['final']['invoker_events'] != launcher_stages['reopened']['invoker_events']
+                or launcher_stages['final']['compat_events'] != launcher_stages['reopened']['compat_events']):
+            raise ValueError('unexpected invoker activation after the final Home return')
         result['launcher_stages'] = launcher_stages
     return result
 

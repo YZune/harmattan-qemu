@@ -395,6 +395,8 @@ def run_session(args, command, linux_on, live_bridge, parser):
         parser.error('profiles require interactive mode and the launcher\'s private base/image tool')
     if not args.profile and (args.profile_base or args.profile_image_tool):
         parser.error('profile inputs require a profile directory')
+    if args.launcher == 'original' and args.profile:
+        parser.error('the original PR1.3 launcher requires a disposable snapshot; unset the persistent profile')
     if args.boot_animation and not args.interactive:
         parser.error('boot presentation is only used by interactive Cocoa startup')
     if args.exercise_keyboard and (args.interactive or args.rotation != 270 or args.measure_performance or not args.exercise_transitions):

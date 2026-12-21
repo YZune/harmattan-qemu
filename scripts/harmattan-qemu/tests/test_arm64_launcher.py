@@ -47,6 +47,8 @@ EXPECTED_COMPONENTS = {
 DAEMON_PID = 500
 BOOSTER_PIDS = {'m': 501, 'e': 502, 'q': 503, 'd': 504}
 INVOKER_PID = 510
+RESUME_INVOKER_PID = 520
+REOPEN_INVOKER_PID = 521
 APP_PID = 600
 HOME_PID = 163
 
@@ -104,7 +106,8 @@ def process_block(role, pid, *, name, exe, md5, ppid, maps=(), state='S (sleepin
 
 def state_block(app=None, *, daemon_pid=DAEMON_PID, app_pid=APP_PID,
                 invoker_pid=INVOKER_PID, boosters=('m', 'e', 'q', 'd'),
-                compat=None, include_daemon=True, include_invoker=None):
+                compat=None, include_daemon=True, include_invoker=None,
+                invoker_pids=None):
     lines = ['N00_LAUNCHER_STATE_BEGIN', 'N00_LAUNCHER_MODE original']
     lines += [f'{digest}  {path}' for path, digest in LAUNCHER.COMPONENTS.items()]
     lines += [f'N00_LAUNCHER_SOCKET {path}' for path in LAUNCHER.SOCKETS]
@@ -120,8 +123,12 @@ def state_block(app=None, *, daemon_pid=DAEMON_PID, app_pid=APP_PID,
                                ppid=daemon_pid, maps=booster_maps(role))
     if include_invoker is None:
         include_invoker = app is not None
-    if include_invoker:
-        lines += process_block('invoker', invoker_pid, name='invoker',
+    if invoker_pids is None:
+        invoker_pids = [invoker_pid] if include_invoker else []
+    elif not include_invoker:
+        invoker_pids = []
+    for pid in invoker_pids:
+        lines += process_block('invoker', pid, name='invoker',
                                exe=LAUNCHER.INVOKER_EXE, md5=LAUNCHER.INVOKER_MD5,
                                ppid=1, maps=[map_line(LAUNCHER.INVOKER_EXE)])
     if app is not None:
@@ -251,9 +258,20 @@ def calc_stage(stage, *, launcher_mode='original', state=None, app_pid=APP_PID,
     lines.append('N00_X11_INSPECT_OK')
     if include_state:
         if state is None:
-            state = (initial_state() if stage == 'before' else
-                     calc_state(app_pid=(state_app_pid if state_app_pid is not None
-                                         else app_pid)))
+            if stage == 'before':
+                state = initial_state()
+            elif stage in ('reopened', 'final'):
+                state_pid = state_app_pid if state_app_pid is not None else app_pid
+                # The single-instance activation invoker exits after raising
+                # the existing window; its digest-bearing event stays in the
+                # cumulative audit log and the boosted PID is unchanged.
+                state = calc_state(
+                    app_pid=state_pid,
+                    compat=[invoker_event(INVOKER_PID), app_event('calc', state_pid),
+                            invoker_event(REOPEN_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
+            else:
+                state = calc_state(app_pid=(state_app_pid if state_app_pid is not None
+                                            else app_pid))
         lines.append(state.decode())
     lines += [f'N00_CALC_EXIT_{stage}_0', '', f'N00_CALC_DONE_{stage}']
     return ('\n'.join(lines) + '\n').encode()
@@ -294,10 +312,10 @@ def keyboard_stage(stage, *, launcher_mode='original', state=None, pid=APP_PID,
              'Uid:\t29999\t29999\t29999\t29999',
              f'{binary_md5}  /usr/bin/notes', f'{exe_md5}  /proc/{pid}/exe',
              'QT_IM_MODULE=MInputContext', 'N00_NOTES_INPUT_CONTEXT_MAPPED',
-             f'N00_X11_ACTIVE id={active}']
-    if stage != 'returned':
-        lines.append(f'N00_X11_WINDOW id={active} map=2 geometry=864x480+0+0 '
-                     f'pid={pid} class={NOTES_CLASS_HEX}')
+             f'N00_X11_ACTIVE id={active}',
+             'N00_X11_CLIENTS 00000010,00000020',
+             f'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 '
+             f'pid={pid} class={NOTES_CLASS_HEX}']
     if saved:
         lines.append('N00_NOTES_TEXT_HEX 51656D75')
     lines.append(f'N00_NOTES_COUNT {int(saved)}')
@@ -306,7 +324,7 @@ def keyboard_stage(stage, *, launcher_mode='original', state=None, pid=APP_PID,
             state = notes_state(app_pid=(state_app_pid if state_app_pid is not None
                                          else pid))
         lines.append(state.decode())
-    lines += [f'N00_KEYBOARD_EXIT_{stage}_0', f'N00_KEYBOARD_DONE_{stage}']
+    lines += ['N00_X11_INSPECT_OK', f'N00_KEYBOARD_EXIT_{stage}_0', f'N00_KEYBOARD_DONE_{stage}']
     return ('\n'.join(lines) + '\n').encode()
 
 
@@ -328,7 +346,7 @@ def keyboard_segment(stage):
 def keyboard_resume_stage(*, launcher_mode='original', state=None, pid=APP_PID,
                           ppid=None, active='00000020', mapped=None, text=True,
                           exit_code=0, include_state=None, binary_md5=None,
-                          exe_md5=None):
+                          exe_md5=None, clients=None):
     if include_state is None:
         include_state = launcher_mode == 'original'
     if ppid is None:
@@ -339,24 +357,33 @@ def keyboard_resume_stage(*, launcher_mode='original', state=None, pid=APP_PID,
     binary_md5 = binary_md5 or KEYBOARD.NOTES_MD5
     if mapped is None:
         mapped = [('00000020', 2)]
+    windows = []
+    for item in mapped:
+        window, map_state = item[0], item[1]
+        geometry = item[2] if len(item) > 2 else '864x480+0+0'
+        windows.append(f'N00_X11_WINDOW id={window} map={map_state} '
+                       f'geometry={geometry} pid={pid} class={NOTES_CLASS_HEX}')
+    if clients is None:
+        clients = ','.join(dict.fromkeys(item[0] for item in mapped if item[1] == 2))
     lines = ['N00_RESUME_BEGIN', f'N00_NOTES_PID {pid}',
              'Name:\tnotes', 'State:\tS (sleeping)',
              f'Tgid:\t{pid}', f'Pid:\t{pid}', f'PPid:\t{ppid}', 'TracerPid:\t0',
              'Uid:\t29999\t29999\t29999\t29999',
              f'{binary_md5}  /usr/bin/notes', f'{exe_md5}  /proc/{pid}/exe',
              'QT_IM_MODULE=MInputContext', 'N00_NOTES_INPUT_CONTEXT_MAPPED',
-             f'N00_X11_ACTIVE id={active}']
-    for window, map_state in mapped:
-        lines.append(f'N00_X11_WINDOW id={window} map={map_state} geometry=864x480+0+0 '
-                     f'pid={pid} class={NOTES_CLASS_HEX}')
+             f'N00_X11_ACTIVE id={active}', f'N00_X11_CLIENTS {clients}']
+    lines += windows
     if text:
         lines.append('N00_NOTES_TEXT_HEX 51656D75')
     lines.append(f'N00_NOTES_COUNT {int(text)}')
     if include_state:
         if state is None:
-            state = notes_state(app_pid=pid)
+            state = notes_state(
+                app_pid=pid, invoker_pids=[INVOKER_PID, RESUME_INVOKER_PID],
+                compat=[invoker_event(INVOKER_PID), app_event('notes', pid),
+                        invoker_event(RESUME_INVOKER_PID, md5=LAUNCHER.INVOKER_MD5)])
         lines.append(state.decode())
-    lines += [f'N00_RESUME_EXIT_{exit_code}', 'N00_RESUME_DONE']
+    lines += ['N00_X11_INSPECT_OK', f'N00_RESUME_EXIT_{exit_code}', 'N00_RESUME_DONE']
     return ('\n'.join(lines) + '\n').encode()
 
 
@@ -379,10 +406,10 @@ def chinese_stage(stage, *, launcher_mode='original', state=None, pid=APP_PID,
              'Uid:\t29999\t29999\t29999\t29999',
              f'{binary_md5}  /usr/bin/notes', f'{exe_md5}  /proc/{pid}/exe',
              'QT_IM_MODULE=MInputContext', 'N00_NOTES_INPUT_CONTEXT_MAPPED',
-             f'N00_X11_ACTIVE id={active}']
-    if stage != 'returned':
-        lines.append(f'N00_X11_WINDOW id={active} map=2 geometry=864x480+0+0 '
-                     f'pid={pid} class={NOTES_CLASS_HEX}')
+             f'N00_X11_ACTIVE id={active}',
+             'N00_X11_CLIENTS 00000010,00000020',
+             f'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 '
+             f'pid={pid} class={NOTES_CLASS_HEX}']
     if saved:
         lines.append(f'N00_NOTES_TEXT_HEX {CHINESE.PINYIN_HEX}')
     lines.append(f'N00_NOTES_COUNT {int(saved)}')
@@ -391,7 +418,7 @@ def chinese_stage(stage, *, launcher_mode='original', state=None, pid=APP_PID,
             state = notes_state(app_pid=(state_app_pid if state_app_pid is not None
                                          else pid))
         lines.append(state.decode())
-    lines += [f'N00_KEYBOARD_EXIT_{stage}_0', f'N00_KEYBOARD_DONE_{stage}']
+    lines += ['N00_X11_INSPECT_OK', f'N00_KEYBOARD_EXIT_{stage}_0', f'N00_KEYBOARD_DONE_{stage}']
     return ('\n'.join(lines) + '\n').encode()
 
 
@@ -427,8 +454,11 @@ def chinese_frames():
     return output
 
 
-def invoker_event(pid=INVOKER_PID):
-    return f'N00_LAUNCHER_COMPAT event=invoker value={pid}'
+def invoker_event(pid=INVOKER_PID, md5=None):
+    line = f'N00_LAUNCHER_COMPAT event=invoker value={pid}'
+    if md5 is not None:
+        line += f' exe_md5={md5}'
+    return line
 
 
 def app_event(app='calc', pid=APP_PID):
@@ -1108,9 +1138,19 @@ class CalculatorLauncherSerialTests(unittest.TestCase):
                 self.assertEqual(summary['daemon_pid'], DAEMON_PID)
                 self.assertEqual(summary['applications'], {'calc': APP_PID})
                 self.assertEqual(summary['invokers'], [INVOKER_PID])
-                self.assertEqual(summary['compat_events'], 2)
+                if stage in ('reopened', 'final'):
+                    self.assertEqual(summary['compat_events'], 3)
+                    self.assertEqual([event['pid'] for event in summary['invoker_events']],
+                                     [INVOKER_PID, REOPEN_INVOKER_PID])
+                    self.assertFalse(summary['invoker_events'][1]['live'])
+                else:
+                    self.assertEqual(summary['compat_events'], 2)
+                    self.assertEqual([event['pid'] for event in summary['invoker_events']],
+                                     [INVOKER_PID])
                 self.assertEqual(summary['app']['pid'], APP_PID)
                 self.assertEqual(summary['app']['ppid'], DAEMON_PID)
+        self.assertEqual(result['reactivation']['invoker_pid'], REOPEN_INVOKER_PID)
+        self.assertEqual(result['reactivation']['previous_invoker_events'], 1)
         # Original mode requires the start-phase daemon PID to bind observations.
         with self.assertRaisesRegex(ValueError, 'boosted Calculator is not owned by original applauncherd'):
             CALC.validate_serial(calc_serial(), CALC_HOME, launcher_mode='original')

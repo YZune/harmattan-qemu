@@ -93,6 +93,32 @@ def portrait_crop(ppm, box):
                     for y in range(top, bottom) for x in range(left, right))
 
 
+NOTES_CLASS_HEX = b'6e6f746573004e6f74657300'
+
+
+def mapped_notes_window(block, pid):
+    """Return the single mapped, managed Notes application window ID.
+
+    Every mapped window owned by the Notes PID and class is counted regardless
+    of geometry, so a duplicate at another size or position cannot hide behind
+    the expected-window pattern.  Unmapped helper windows are not counted.
+    """
+    clients_rows = re.findall(rb'^N00_X11_CLIENTS ([0-9a-f,]+)$', block, re.M)
+    if len(clients_rows) != 1:
+        raise ValueError('missing or ambiguous managed X11 client list')
+    clients = clients_rows[0].split(b',')
+    if len(set(clients)) != len(clients):
+        raise ValueError('duplicate managed X11 client entries')
+    mapped = re.findall(
+        rb'^N00_X11_WINDOW id=([a-f0-9]{8}) map=2 geometry=[0-9]+x[0-9]+\+[0-9]+\+[0-9]+ pid='
+        + pid + rb' class=' + NOTES_CLASS_HEX + rb'$', block, re.M)
+    if len(mapped) != 1:
+        raise ValueError('duplicate Notes window or missing mapped Notes window')
+    if mapped[0] not in clients:
+        raise ValueError('mapped Notes window is not managed')
+    return mapped[0]
+
+
 def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=None):
     data = data.replace(b'\r', b'')
     blocks = re.findall(rb'^N00_KEYBOARD_BEGIN_(\w+)\n(.*?)\nN00_KEYBOARD_DONE_\1$', data, re.M | re.S)
@@ -108,6 +134,8 @@ def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=N
             if len(launcher_blocks) != 1:
                 raise ValueError('missing launcher identity in Notes observation')
             block = launcher.strip_state(raw_block)
+        if block.split(b'\n').count(b'N00_X11_INSPECT_OK') != 1:
+            raise ValueError('X11 inspection incomplete in Notes observation')
         if unique(rb'^N00_KEYBOARD_EXIT_' + stage + rb'_(\d+)$', block) != b'0':
             raise ValueError('Notes inspector failed')
         pid = unique(rb'^N00_NOTES_PID ([1-9]\d*)$', block)
@@ -139,13 +167,17 @@ def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=N
         if rows != expected or int(unique(rb'^N00_NOTES_COUNT (\d+)$', block)) != len(expected):
             raise ValueError('real Notes database does not contain the expected keyboard text')
         active = unique(rb'^N00_X11_ACTIVE id=([a-f0-9]{8})$', block)
+        window = mapped_notes_window(block, pid)
         if stage == b'returned':
             if active.decode() != home['home_window']:
                 raise ValueError('keyboard workflow did not return to Home')
-        else:
-            notes_window = active.decode()
-            if not re.search(rb'^N00_X11_WINDOW id='+active+rb' map=2 geometry=864x480\+0\+0 pid='+pid+rb' class=6e6f746573004e6f74657300$', block, re.M):
-                raise ValueError('original Notes window is not focused')
+        elif window != active:
+            raise ValueError('original Notes window is not focused')
+        if not re.search(rb'^N00_X11_WINDOW id=' + window + rb' map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=' + NOTES_CLASS_HEX + rb'$', block, re.M):
+            raise ValueError('original Notes window geometry changed')
+        if notes_window is not None and window.decode() != notes_window:
+            raise ValueError('Notes window changed during keyboard workflow')
+        notes_window = window.decode()
     if set(frames) != set(STAGES):
         raise ValueError('incomplete keyboard frames')
     # Magnifier residue in the transparent band must clear to the actual blank
@@ -183,6 +215,18 @@ def resume_block(data):
     return blocks[0]
 
 
+def returned_launcher_state(data, home, notes_pid, launcher_pid):
+    """Validated launcher summary at the return-to-Home observation."""
+    data = data.replace(b'\r', b'')
+    blocks = re.findall(rb'^N00_KEYBOARD_BEGIN_returned\n(.*?)\nN00_KEYBOARD_DONE_returned$',
+                        data, re.M | re.S)
+    if len(blocks) != 1:
+        raise ValueError('missing return-to-Home observation for Notes reactivation validation')
+    return launcher.validate_app_block(
+        blocks[0], 'notes', app_pid=notes_pid,
+        home_pid=home['pids']['meegotouchhome'], daemon_pid=launcher_pid)
+
+
 def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direct', launcher_pid=None):
     """Re-tapping the Notes icon at Home must raise the same original instance."""
     block = resume_block(data)
@@ -192,6 +236,8 @@ def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direc
         if len(launcher_blocks) != 1:
             raise ValueError('missing launcher identity in Notes resume observation')
         block = launcher.strip_state(raw_block)
+    if block.split(b'\n').count(b'N00_X11_INSPECT_OK') != 1:
+        raise ValueError('X11 inspection incomplete in Notes resume observation')
     if unique(rb'^N00_RESUME_EXIT_(\d+)$', block) != b'0':
         raise ValueError('Notes resume inspector failed')
     pid = unique(rb'^N00_NOTES_PID ([1-9]\d*)$', block)
@@ -204,6 +250,7 @@ def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direc
     if unique(rb'^([a-f0-9]{32})  /proc/' + pid + rb'/exe$', block).decode() != expected_exe_md5:
         raise ValueError('Notes executable was replaced after re-tap')
     resumed_state = None
+    activation = None
     if launcher_mode == 'original':
         ppid = int(process[2])
         if ppid != launcher_pid:
@@ -211,6 +258,13 @@ def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direc
         resumed_state = launcher.validate_app_block(
             raw_block, 'notes', app_pid=int(pid), home_pid=home['pids']['meegotouchhome'],
             daemon_pid=launcher_pid)
+        # The adapter audit log is cumulative: compare the return-to-Home
+        # observation in this serial log with the re-tap history and require
+        # one fresh, positive, previously unseen invoker activation with no
+        # new application grant or application launch.
+        returned_state = returned_launcher_state(data, home, int(pid), launcher_pid)
+        activation = launcher.validate_reactivation(
+            returned_state, resumed_state, 'notes', app_pid=int(pid))
     if b'QT_IM_MODULE=MInputContext\n' not in block or b'N00_NOTES_INPUT_CONTEXT_MAPPED\n' not in block:
         raise ValueError('Notes input context missing after re-tap')
     rows = re.findall(rb'^N00_NOTES_TEXT_HEX ([A-F0-9]*)$', block, re.M)
@@ -219,13 +273,16 @@ def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direc
     active = unique(rb'^N00_X11_ACTIVE id=([a-f0-9]{8})$', block)
     if active.decode() != notes_window:
         raise ValueError('re-tap did not raise the original Notes window')
-    mapped = re.findall(rb'^N00_X11_WINDOW id=([a-f0-9]{8}) map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=6e6f746573004e6f74657300$', block, re.M)
-    if mapped != [active]:
-        raise ValueError('re-tap created a duplicate Notes window or changed its geometry')
+    window = mapped_notes_window(block, pid)
+    if window.decode() != notes_window:
+        raise ValueError('re-tap did not retain the original Notes window ID')
+    if not re.search(rb'^N00_X11_WINDOW id=' + window + rb' map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=' + NOTES_CLASS_HEX + rb'$', block, re.M):
+        raise ValueError('re-tap changed the original Notes window geometry')
     result = {'notes_pid': int(pid), 'window': active.decode(), 'same_instance': True,
               'duplicate_windows': 0, 'saved_text': 'Qemu'}
     if launcher_mode == 'original':
         result['launcher'] = resumed_state
+        result['activation'] = activation
     return result
 
 

@@ -130,6 +130,13 @@ if [ "$launcher" = original ] && [ "$mode" = --calculator-headless-diagnostic ] 
 chinese=${HARMATTAN_UI_CHINESE:-off}
 if [ "$mode" = --chinese-headless-diagnostic ] || [ "$mode" = --launcher-chinese-headless-diagnostic ]; then chinese=on; fi
 case "$mode" in --launcher-headless-diagnostic|--launcher-chinese-headless-diagnostic) launcher=original ;; esac
+# The original launcher rewrites the snapshot's invoker and application
+# entries.  Refuse a persistent profile before any run directory or profile
+# is opened, so a saved disk can never retain those snapshot-only changes.
+if [ -n "$user_profile" ] && [ "$launcher" = original ]; then
+    echo 'The original PR1.3 launcher requires a disposable snapshot; unset HARMATTAN_USER_PROFILE.' >&2
+    exit 2
+fi
 case "$chinese" in on|off) ;; *) echo 'HARMATTAN_UI_CHINESE must be on or off' >&2; exit 2 ;; esac
 if [ "$chinese" = on ] && [ "$keyboard" != on ]; then
     echo 'Chinese mode requires the original Maliit keyboard.' >&2; exit 2

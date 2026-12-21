@@ -569,9 +569,13 @@ case ${1:-} in
         test -z "$(pidof notes 2>/dev/null || true)"
         ;;
     keyboard-inspect)
-        if inspect_keyboard_notes; then keyboard_rc=0; else keyboard_rc=$?; fi
+        # Call the inspector directly (not as an `if` condition) so its own
+        # `set -e` stays active, and keep the explicit X11 status propagation
+        # inside inspect_keyboard_notes.  The wrapper still reports the
+        # non-zero status because the serial command prints `$?` after us.
+        inspect_keyboard_notes
         if [ "${N00_UI_LAUNCHER:-direct}" = original ]; then report_launcher_state; fi
-        exit "$keyboard_rc"
+        exit 0
         ;;
     keyboard-cpu)
         perl -e 'for $f ("/proc/stat", "/proc/uptime", glob("/proc/[0-9]*/stat")) { if (open(my $h, "<", $f)) { print "$f ", scalar(<$h>); close $h; } }'

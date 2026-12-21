@@ -341,6 +341,7 @@ def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=
     if tuple(stage.decode() for stage, _ in blocks) != STAGES:
         raise ValueError('missing or reordered Chinese keyboard observations')
     notes_pid = None
+    notes_window = None
     launcher_stages = {}
     for stage, block in blocks:
         raw_block = block
@@ -349,6 +350,8 @@ def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=
             if len(launcher_blocks) != 1:
                 raise ValueError('missing launcher identity in Chinese Notes observation')
             block = keyboard.launcher.strip_state(raw_block)
+        if block.split(b'\n').count(b'N00_X11_INSPECT_OK') != 1:
+            raise ValueError('X11 inspection incomplete in Chinese Notes observation')
         if _unique(rb'^N00_KEYBOARD_EXIT_' + stage + rb'_(\d+)$', block) != b'0':
             raise ValueError('Chinese Notes inspector failed: ' + stage.decode())
         pid = _unique(rb'^N00_NOTES_PID ([1-9]\d*)$', block)
@@ -378,11 +381,17 @@ def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=
         if rows != expected or int(_unique(rb'^N00_NOTES_COUNT (\d+)$', block)) != len(expected):
             raise ValueError('Chinese Notes database contents are wrong at ' + stage.decode())
         active = _unique(rb'^N00_X11_ACTIVE id=([a-f0-9]{8})$', block)
+        window = keyboard.mapped_notes_window(block, pid)
         if stage == b'returned':
             if active.decode() != home['home_window']:
                 raise ValueError('Chinese Pinyin workflow did not return to Home')
-        elif not re.search(rb'^N00_X11_WINDOW id=' + active + rb' map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=6e6f746573004e6f74657300$', block, re.M):
+        elif window != active:
             raise ValueError('original Notes window is not focused in Chinese run')
+        if not re.search(rb'^N00_X11_WINDOW id=' + window + rb' map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=' + keyboard.NOTES_CLASS_HEX + rb'$', block, re.M):
+            raise ValueError('original Notes window geometry changed in Chinese run')
+        if notes_window is not None and window.decode() != notes_window:
+            raise ValueError('Notes window changed during the Chinese Pinyin workflow')
+        notes_window = window.decode()
     if set(frames) != set(STAGES):
         raise ValueError('incomplete Chinese Pinyin frames')
 
