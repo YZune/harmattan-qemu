@@ -33,7 +33,8 @@ def notes():
         data += (f'\nN00_KEYBOARD_BEGIN_{stage}\nN00_NOTES_PID 400\n'+process('notes',400)+
                  f'{KEYBOARD.NOTES_MD5}  /usr/bin/notes\n{KEYBOARD.NOTES_MD5}  /proc/400/exe\n'
                  'QT_IM_MODULE=MInputContext\nN00_NOTES_INPUT_CONTEXT_MAPPED\n'+
-                 f'N00_X11_ACTIVE id={active}\nN00_X11_CLIENTS 00000010,00000020\n'+
+                 f'N00_X11_ACTIVE id={active}\nN00_X11_CLIENTS '+
+                 ('00000020,00000010\n' if stage == 'returned' else '00000010,00000020\n')+
                  'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 pid=400 class=6e6f746573004e6f74657300\n'+
                  ('N00_NOTES_TEXT_HEX 51656D75\n' if saved else '')+
                  f'N00_NOTES_COUNT {int(saved)}\nN00_X11_INSPECT_OK\nN00_KEYBOARD_EXIT_{stage}_0\nN00_KEYBOARD_DONE_{stage}\n').encode()
@@ -51,7 +52,8 @@ def resume(*, pid=400, active='00000020', text=True, count=1,
         windows += (f'N00_X11_WINDOW id={window} map={state} geometry={geometry} '
                     f'pid={pid} class=6e6f746573004e6f74657300\n')
     if clients is None:
-        clients = ','.join(dict.fromkeys(item[0] for item in mapped if item[1] == 2))
+        clients = ','.join(['00000010'] + list(
+            dict.fromkeys(item[0] for item in mapped if item[1] == 2)))
     return ('\nN00_RESUME_BEGIN\nN00_NOTES_PID %d\n' % pid + process('notes', 400).replace(
                 'Pid:\t400', f'Pid:\t{pid}').replace('Tgid:\t400', f'Tgid:\t{pid}') +
             f'{KEYBOARD.NOTES_MD5}  /usr/bin/notes\n{KEYBOARD.NOTES_MD5}  /proc/{pid}/exe\n'
@@ -105,26 +107,77 @@ class KeyboardTests(unittest.TestCase):
         with self.assertRaises(ValueError): KEYBOARD.validate_notes(notes(),home,{**good_frames,'typed':bytes(stale)})
         with self.assertRaises(ValueError): KEYBOARD.validate_notes(notes(),home,{**good_frames,'symbols':good_frames['deleted']})
 
+    def test_notes_stacking_order_must_put_notes_above_home(self):
+        good_frames = frames()
+        layout_hashes = {stage:hashlib.sha256(KEYBOARD.portrait_crop(good_frames[stage], (0,550,480,864))).hexdigest() for stage in KEYBOARD.LAYOUT_RGB}
+        patch = mock.patch.object(KEYBOARD, 'LAYOUT_RGB', layout_hashes)
+        patch.start()
+        self.addCleanup(patch.stop)
+        home = {'home_window': '00000010'}
+        base = notes()
+        for stage in KEYBOARD.STAGES:
+            old = (b'N00_X11_CLIENTS 00000020,00000010\n' if stage == 'returned'
+                   else b'N00_X11_CLIENTS 00000010,00000020\n')
+            new = (b'N00_X11_CLIENTS 00000010,00000020\n' if stage == 'returned'
+                   else b'N00_X11_CLIENTS 00000020,00000010\n')
+            begin = f'N00_KEYBOARD_BEGIN_{stage}\n'.encode()
+            end = f'N00_KEYBOARD_DONE_{stage}\n'.encode()
+            start = base.index(begin)
+            stop = base.index(end, start)
+            block = base[start:stop]
+            self.assertIn(old, block)
+            bad = base[:start] + block.replace(old, new, 1) + base[stop:]
+            with self.subTest(stage=stage):
+                with self.assertRaisesRegex(ValueError, 'below'):
+                    KEYBOARD.validate_notes(bad, home, good_frames)
+        # The input method window may remain above Notes while typing.
+        stage = 'editor'
+        begin = f'N00_KEYBOARD_BEGIN_{stage}\n'.encode()
+        end = f'N00_KEYBOARD_DONE_{stage}\n'.encode()
+        start = base.index(begin)
+        stop = base.index(end, start)
+        block = base[start:stop]
+        ime = block.replace(b'N00_X11_CLIENTS 00000010,00000020\n',
+                            b'N00_X11_CLIENTS 00000010,00000020,00000030\n', 1).replace(
+            b'N00_X11_INSPECT_OK\n',
+            b'N00_X11_WINDOW id=00000030 map=2 geometry=864x480+0+0 pid=363 class='
+            b'6d6565676f2d696d2d7569736572766572004d6565676f2d696d2d756973657276657200\n'
+            b'N00_X11_INSPECT_OK\n', 1)
+        self.assertEqual(KEYBOARD.validate_notes(base[:start] + ime + base[stop:],
+                                                 home, good_frames)['window'], '00000020')
+
     def test_same_instance_resume_check_requires_same_window_and_single_instance(self):
-        self.assertEqual(KEYBOARD.validate_resume(resume(), {}, 400, '00000020')['same_instance'], True)
-        self.assertEqual(KEYBOARD.validate_resume(resume(), {}, 400, '00000020')['duplicate_windows'], 0)
+        self.assertEqual(KEYBOARD.validate_resume(resume(), {'home_window': '00000010'}, 400, '00000020')['same_instance'], True)
+        self.assertEqual(KEYBOARD.validate_resume(resume(), {'home_window': '00000010'}, 400, '00000020')['duplicate_windows'], 0)
+        # The active XID stays on Notes; only the managed stacking order changes.
+        with self.assertRaisesRegex(ValueError, 'Notes window is below Home'):
+            KEYBOARD.validate_resume(resume(clients='00000020,00000010'),
+                                     {'home_window': '00000010'}, 400, '00000020')
+        ime = resume().replace(b'N00_X11_CLIENTS 00000010,00000020\n',
+                               b'N00_X11_CLIENTS 00000010,00000020,00000030\n', 1).replace(
+            b'N00_X11_INSPECT_OK\n',
+            b'N00_X11_WINDOW id=00000030 map=2 geometry=864x480+0+0 pid=363 class='
+            b'6d6565676f2d696d2d7569736572766572004d6565676f2d696d2d756973657276657200\n'
+            b'N00_X11_INSPECT_OK\n', 1)
+        self.assertEqual(KEYBOARD.validate_resume(ime, {'home_window': '00000010'},
+                                                  400, '00000020')['window'], '00000020')
         with self.assertRaisesRegex(ValueError, 'did not retain the same instance'):
-            KEYBOARD.validate_resume(resume(pid=401), {}, 400, '00000020')
+            KEYBOARD.validate_resume(resume(pid=401), {'home_window': '00000010'}, 400, '00000020')
         with self.assertRaisesRegex(ValueError, 'did not raise the original Notes window'):
-            KEYBOARD.validate_resume(resume(active='00000010'), {}, 400, '00000020')
+            KEYBOARD.validate_resume(resume(active='00000010'), {'home_window': '00000010'}, 400, '00000020')
         with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
             KEYBOARD.validate_resume(resume(mapped=[('00000020', 2), ('00000030', 2)]),
                                      {}, 400, '00000020')
         with self.assertRaisesRegex(ValueError, 'text changed after re-tap'):
-            KEYBOARD.validate_resume(resume(text=False, count=0), {}, 400, '00000020')
+            KEYBOARD.validate_resume(resume(text=False, count=0), {'home_window': '00000010'}, 400, '00000020')
         with self.assertRaisesRegex(ValueError, 'Notes resume inspector failed'):
-            KEYBOARD.validate_resume(resume(exit_code=1), {}, 400, '00000020')
+            KEYBOARD.validate_resume(resume(exit_code=1), {'home_window': '00000010'}, 400, '00000020')
         with self.assertRaisesRegex(ValueError, 'missing or duplicate Notes resume observation'):
-            KEYBOARD.validate_resume(b'no resume observation here\n', {}, 400, '00000020')
+            KEYBOARD.validate_resume(b'no resume observation here\n', {'home_window': '00000010'}, 400, '00000020')
         with self.assertRaisesRegex(ValueError, 'missing or duplicate Notes resume observation'):
-            KEYBOARD.validate_resume(resume() + resume(), {}, 400, '00000020')
+            KEYBOARD.validate_resume(resume() + resume(), {'home_window': '00000010'}, 400, '00000020')
         with self.assertRaisesRegex(ValueError, 'missing launcher identity'):
-            KEYBOARD.validate_resume(resume(), {}, 400, '00000020',
+            KEYBOARD.validate_resume(resume(), {'home_window': '00000010'}, 400, '00000020',
                                      launcher_mode='original', launcher_pid=1)
 
     def test_x11_completion_marker_is_required_exactly_once_per_observation(self):
@@ -145,7 +198,7 @@ class KeyboardTests(unittest.TestCase):
         for bad in (resume().replace(b'N00_X11_INSPECT_OK\n', b'', 1),
                     resume().replace(b'N00_X11_INSPECT_OK\n', b'N00_X11_INSPECT_OK\nN00_X11_INSPECT_OK\n', 1)):
             with self.assertRaisesRegex(ValueError, 'X11 inspection incomplete'):
-                KEYBOARD.validate_resume(bad, {}, 400, '00000020')
+                KEYBOARD.validate_resume(bad, {'home_window': '00000010'}, 400, '00000020')
 
     def test_mapped_notes_windows_are_counted_before_geometry(self):
         good_frames = frames()
@@ -177,16 +230,16 @@ class KeyboardTests(unittest.TestCase):
         # size/offset: a different-size or negative-offset duplicate is still
         # a duplicate, while an unmapped helper window remains valid.
         self.assertEqual(KEYBOARD.validate_resume(
-            resume(mapped=[('00000020', 2)]), {}, 400, '00000020')['duplicate_windows'], 0)
+            resume(mapped=[('00000020', 2)]), {'home_window': '00000010'}, 400, '00000020')['duplicate_windows'], 0)
         for geometry in ('854x480+0+0', '864x480+-8+0', '864x480+0+-8'):
             with self.subTest(resume_geometry=geometry):
                 with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
                     KEYBOARD.validate_resume(
                         resume(mapped=[('00000020', 2), ('00000030', 2, geometry)]),
-                        {}, 400, '00000020')
+                        {'home_window': '00000010'}, 400, '00000020')
         self.assertEqual(KEYBOARD.validate_resume(
             resume(mapped=[('00000020', 2), ('00000030', 0, '432x192+-8+0')]),
-            {}, 400, '00000020')['window'], '00000020')
+            {'home_window': '00000010'}, 400, '00000020')['window'], '00000020')
 
     def test_portrait_crop_matches_native_rotation(self):
         data=bytearray(b'P6\n864 480\n255\n'+b'\0'*(864*480*3))

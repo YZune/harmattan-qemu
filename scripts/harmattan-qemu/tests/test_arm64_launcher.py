@@ -313,7 +313,8 @@ def keyboard_stage(stage, *, launcher_mode='original', state=None, pid=APP_PID,
              f'{binary_md5}  /usr/bin/notes', f'{exe_md5}  /proc/{pid}/exe',
              'QT_IM_MODULE=MInputContext', 'N00_NOTES_INPUT_CONTEXT_MAPPED',
              f'N00_X11_ACTIVE id={active}',
-             'N00_X11_CLIENTS 00000010,00000020',
+             'N00_X11_CLIENTS ' + ('00000020,00000010' if stage == 'returned'
+                                    else '00000010,00000020'),
              f'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 '
              f'pid={pid} class={NOTES_CLASS_HEX}']
     if saved:
@@ -364,7 +365,8 @@ def keyboard_resume_stage(*, launcher_mode='original', state=None, pid=APP_PID,
         windows.append(f'N00_X11_WINDOW id={window} map={map_state} '
                        f'geometry={geometry} pid={pid} class={NOTES_CLASS_HEX}')
     if clients is None:
-        clients = ','.join(dict.fromkeys(item[0] for item in mapped if item[1] == 2))
+        clients = ','.join(['00000010'] + list(
+            dict.fromkeys(item[0] for item in mapped if item[1] == 2)))
     lines = ['N00_RESUME_BEGIN', f'N00_NOTES_PID {pid}',
              'Name:\tnotes', 'State:\tS (sleeping)',
              f'Tgid:\t{pid}', f'Pid:\t{pid}', f'PPid:\t{ppid}', 'TracerPid:\t0',
@@ -407,7 +409,8 @@ def chinese_stage(stage, *, launcher_mode='original', state=None, pid=APP_PID,
              f'{binary_md5}  /usr/bin/notes', f'{exe_md5}  /proc/{pid}/exe',
              'QT_IM_MODULE=MInputContext', 'N00_NOTES_INPUT_CONTEXT_MAPPED',
              f'N00_X11_ACTIVE id={active}',
-             'N00_X11_CLIENTS 00000010,00000020',
+             'N00_X11_CLIENTS ' + ('00000020,00000010' if stage == 'returned'
+                                    else '00000010,00000020'),
              f'N00_X11_WINDOW id=00000020 map=2 geometry=864x480+0+0 '
              f'pid={pid} class={NOTES_CLASS_HEX}']
     if saved:
@@ -1538,6 +1541,21 @@ class ChineseOriginalNotesTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'duplicate Notes window'):
                     self.validate(duplicate, launcher_mode='original',
                                   launcher_pid=DAEMON_PID)
+
+    def test_original_stacking_order_must_put_notes_above_home(self):
+        serial = chinese_serial()
+        self.validate(serial, launcher_mode='original', launcher_pid=DAEMON_PID)
+        for stage in CHINESE.STAGES:
+            old = (b'N00_X11_CLIENTS 00000020,00000010\n' if stage == 'returned'
+                   else b'N00_X11_CLIENTS 00000010,00000020\n')
+            new = (b'N00_X11_CLIENTS 00000010,00000020\n' if stage == 'returned'
+                   else b'N00_X11_CLIENTS 00000020,00000010\n')
+            bad = mutate_between(
+                serial, f'N00_KEYBOARD_BEGIN_{stage}\n'.encode(),
+                f'N00_KEYBOARD_DONE_{stage}\n'.encode(), old, new)
+            with self.subTest(stage=stage):
+                with self.assertRaisesRegex(ValueError, 'below'):
+                    self.validate(bad, launcher_mode='original', launcher_pid=DAEMON_PID)
 
     def test_original_mode_requires_launcher_identity_in_each_stage(self):
         for stage in ('layout_en', 'saved', 'returned'):

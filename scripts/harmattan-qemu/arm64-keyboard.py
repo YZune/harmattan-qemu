@@ -96,6 +96,17 @@ def portrait_crop(ppm, box):
 NOTES_CLASS_HEX = b'6e6f746573004e6f74657300'
 
 
+def managed_clients(block):
+    """Return the managed X11 client list in bottom-to-top stacking order."""
+    clients_rows = re.findall(rb'^N00_X11_CLIENTS ([0-9a-f,]+)$', block, re.M)
+    if len(clients_rows) != 1:
+        raise ValueError('missing or ambiguous managed X11 client list')
+    clients = clients_rows[0].split(b',')
+    if len(set(clients)) != len(clients):
+        raise ValueError('duplicate managed X11 client entries')
+    return clients
+
+
 def mapped_application_window(block, pid, class_hex, *, label='application'):
     """Return the single mapped, managed window ID for a PID and WM_CLASS.
 
@@ -104,12 +115,7 @@ def mapped_application_window(block, pid, class_hex, *, label='application'):
     A duplicate at another size or position therefore cannot hide behind the
     expected-window pattern.  Unmapped helper windows are not counted.
     """
-    clients_rows = re.findall(rb'^N00_X11_CLIENTS ([0-9a-f,]+)$', block, re.M)
-    if len(clients_rows) != 1:
-        raise ValueError('missing or ambiguous managed X11 client list')
-    clients = clients_rows[0].split(b',')
-    if len(set(clients)) != len(clients):
-        raise ValueError('duplicate managed X11 client entries')
+    clients = managed_clients(block)
     mapped = re.findall(
         rb'^N00_X11_WINDOW id=([a-f0-9]{8}) map=2 geometry=[0-9]+x[0-9]+\+-?[0-9]+\+-?[0-9]+ pid='
         + pid + rb' class=' + class_hex + rb'$', block, re.M)
@@ -123,6 +129,37 @@ def mapped_application_window(block, pid, class_hex, *, label='application'):
 def mapped_notes_window(block, pid):
     """Return the single mapped, managed Notes application window ID."""
     return mapped_application_window(block, pid, NOTES_CLASS_HEX, label='Notes')
+
+
+def validate_notes_stacking(block, home_window, notes_window, active):
+    """Verify Notes is above Home while active, and Home above Notes at return.
+
+    ``N00_X11_CLIENTS`` records the inspector's _NET_CLIENT_LIST_STACKING order
+    (bottom to top).  The active XID and managed membership alone do not prove
+    that Notes is visible: Home could still be stacked above it.  While Notes
+    is active it must be above Home; the input method window may remain above
+    Notes while typing.  After the workflow returns to Home the order must be
+    Home above Notes.
+    """
+    clients = managed_clients(block)
+
+    def ident(value):
+        return value.encode() if isinstance(value, str) else value
+
+    home, notes, active = ident(home_window), ident(notes_window), ident(active)
+    if home not in clients:
+        raise ValueError('Home window is not managed during Notes observation')
+    if notes not in clients:
+        raise ValueError('Notes window is not managed')
+    home_index, notes_index = clients.index(home), clients.index(notes)
+    if active == notes:
+        if notes_index < home_index:
+            raise ValueError('Notes window is below Home while Notes is active')
+    elif active == home:
+        if home_index < notes_index:
+            raise ValueError('Home window is below Notes after returning to Home')
+    else:
+        raise ValueError('unexpected active window during Notes observation')
 
 
 def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=None):
@@ -181,6 +218,7 @@ def validate_notes(data, home, frames, *, launcher_mode='direct', launcher_pid=N
             raise ValueError('original Notes window is not focused')
         if not re.search(rb'^N00_X11_WINDOW id=' + window + rb' map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=' + NOTES_CLASS_HEX + rb'$', block, re.M):
             raise ValueError('original Notes window geometry changed')
+        validate_notes_stacking(block, home['home_window'], window, active)
         if notes_window is not None and window.decode() != notes_window:
             raise ValueError('Notes window changed during keyboard workflow')
         notes_window = window.decode()
@@ -292,6 +330,10 @@ def validate_resume(data, home, notes_pid, notes_window, *, launcher_mode='direc
         raise ValueError('re-tap did not retain the original Notes window ID')
     if not re.search(rb'^N00_X11_WINDOW id=' + window + rb' map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=' + NOTES_CLASS_HEX + rb'$', block, re.M):
         raise ValueError('re-tap changed the original Notes window geometry')
+    home_window = home.get('home_window') if isinstance(home, dict) else None
+    if not home_window:
+        raise ValueError('missing Home window for Notes stacking validation')
+    validate_notes_stacking(block, home_window, window, active)
     result = {'notes_pid': int(pid), 'window': active.decode(), 'same_instance': True,
               'duplicate_windows': 0, 'saved_text': 'Qemu'}
     if launcher_mode == 'original':

@@ -284,6 +284,38 @@ class NotesKeyboardMarkerTests(unittest.TestCase):
                                   launcher_pid=T.DAEMON_PID)
 
 
+    def test_notes_stacking_order_must_put_notes_above_home(self):
+        ime_class = b'meego-im-uiserver\0Meego-im-uiserver\0'.hex().encode()
+        for mode, kwargs in (('direct', {}),
+                             ('original', {'launcher_pid': T.DAEMON_PID})):
+            serial = T.keyboard_serial(launcher_mode=mode)
+            self.validate(serial, launcher_mode=mode, **kwargs)
+            for stage in KEYBOARD.STAGES:
+                good_clients = (b'N00_X11_CLIENTS 00000020,00000010\n'
+                                if stage == 'returned'
+                                else b'N00_X11_CLIENTS 00000010,00000020\n')
+                bad_clients = (b'N00_X11_CLIENTS 00000010,00000020\n'
+                               if stage == 'returned'
+                               else b'N00_X11_CLIENTS 00000020,00000010\n')
+                # Keep N00_X11_ACTIVE unchanged; swap only the managed
+                # stacking order of Home and Notes.
+                bad = T.mutate_between(serial, *T.keyboard_segment(stage),
+                                       good_clients, bad_clients)
+                with self.subTest(mode=mode, stage=stage):
+                    with self.assertRaisesRegex(ValueError, 'below'):
+                        self.validate(bad, launcher_mode=mode, **kwargs)
+            # The input method window may remain above Notes while typing.
+            ime = T.mutate_between(
+                serial, *T.keyboard_segment('editor'),
+                b'N00_X11_CLIENTS 00000010,00000020\n',
+                b'N00_X11_CLIENTS 00000010,00000020,00000030\n')
+            ime = T.mutate_between(
+                ime, *T.keyboard_segment('editor'), b'N00_X11_INSPECT_OK\n',
+                b'N00_X11_WINDOW id=00000030 map=2 geometry=864x480+0+0 pid=363 class='
+                + ime_class + b'\nN00_X11_INSPECT_OK\n')
+            self.validate(ime, launcher_mode=mode, **kwargs)
+
+
 class MappedResumeWindowTests(unittest.TestCase):
     def run_resume(self, **kwargs):
         return KEYBOARD.validate_resume(
@@ -324,6 +356,39 @@ class MappedResumeWindowTests(unittest.TestCase):
                                              launcher_mode='original', launcher_pid=T.DAEMON_PID)
 
 
+    def test_resume_stacking_order_must_put_notes_above_home(self):
+        self.assertEqual(self.run_resume()['window'], '00000020')
+        # Keep the active XID on Notes and swap only the managed stacking order.
+        with self.assertRaisesRegex(ValueError, 'Notes window is below Home'):
+            self.run_resume(clients='00000020,00000010')
+        # A managed input-method window above Notes is legitimate.  Add the
+        # IME window row and client entry to the resume observation.
+        ime_class = b'meego-im-uiserver\0Meego-im-uiserver\0'.hex().encode()
+        serial = T.keyboard_serial() + T.keyboard_resume_stage()
+        serial = T.mutate_between(
+            serial, b'N00_RESUME_BEGIN', b'N00_RESUME_DONE',
+            b'N00_X11_CLIENTS 00000010,00000020\n',
+            b'N00_X11_CLIENTS 00000010,00000020,00000030\n')
+        serial = T.mutate_between(
+            serial, b'N00_RESUME_BEGIN', b'N00_RESUME_DONE', b'N00_X11_INSPECT_OK\n',
+            b'N00_X11_WINDOW id=00000030 map=2 geometry=864x480+0+0 pid=363 class='
+            + ime_class + b'\nN00_X11_INSPECT_OK\n')
+        result = KEYBOARD.validate_resume(serial, T.NOTES_HOME, T.APP_PID, '00000020',
+                                          launcher_mode='original', launcher_pid=T.DAEMON_PID)
+        self.assertEqual(result['window'], '00000020')
+        # Direct-mode resume shares the same stacking rule.
+        direct = T.keyboard_serial(launcher_mode='direct') + T.keyboard_resume_stage(
+            launcher_mode='direct', clients='00000010,00000020')
+        self.assertEqual(KEYBOARD.validate_resume(
+            direct, T.NOTES_HOME, T.APP_PID, '00000020',
+            launcher_mode='direct')['window'], '00000020')
+        reversed_direct = T.keyboard_serial(launcher_mode='direct') + T.keyboard_resume_stage(
+            launcher_mode='direct', clients='00000020,00000010')
+        with self.assertRaisesRegex(ValueError, 'Notes window is below Home'):
+            KEYBOARD.validate_resume(reversed_direct, T.NOTES_HOME, T.APP_PID, '00000020',
+                                     launcher_mode='direct')
+
+
 class ReactivationHistoryTests(unittest.TestCase):
     """Immutable cross-observation comparison of invoker activation history."""
 
@@ -338,11 +403,13 @@ class ReactivationHistoryTests(unittest.TestCase):
             state = T.calc_state(
                 app_pid=T.APP_PID, invoker_pids=invoker_pids,
                 compat=[cold, T.app_event('calc', T.APP_PID), *extra])
-            return LAUNCHER.validate_state(state, app='calc', app_pid=T.APP_PID)
+            return LAUNCHER.validate_state(state, app='calc', app_pid=T.APP_PID,
+                                           home_pid=T.HOME_PID)
         state = T.notes_state(
             app_pid=T.APP_PID, invoker_pids=invoker_pids,
             compat=[cold, T.app_event('notes', T.APP_PID), *extra])
-        return LAUNCHER.validate_state(state, app='notes', app_pid=T.APP_PID)
+        return LAUNCHER.validate_state(state, app='notes', app_pid=T.APP_PID,
+                                       home_pid=T.HOME_PID)
 
     def test_live_to_exited_invoker_passes_for_both_apps(self):
         for app in ('calc', 'notes'):
@@ -420,6 +487,23 @@ class ReactivationHistoryTests(unittest.TestCase):
                             T.app_event(app, T.APP_PID)])
                 with self.assertRaisesRegex(ValueError, 'exactly one adapter app grant'):
                     LAUNCHER.validate_state(bad, app=app, app_pid=T.APP_PID)
+
+
+    def test_reactivation_pid_already_live_in_before_observation_is_rejected(self):
+        for app in ('calc', 'notes'):
+            with self.subTest(app=app):
+                fresh = self.fresh_pid(app)
+                before = self.summary(app, invoker_pids=[T.INVOKER_PID, fresh])
+                after = self.summary(
+                    app, invoker_pids=[T.INVOKER_PID, fresh],
+                    extra=[T.invoker_event(fresh, md5=LAUNCHER.INVOKER_MD5)])
+                self.assertTrue(after['invoker_events'][-1]['live'])
+                with self.assertRaisesRegex(ValueError, 'was already live earlier'):
+                    LAUNCHER.validate_reactivation(before, after, app, app_pid=T.APP_PID)
+                with self.assertRaisesRegex(ValueError, 'was live earlier'):
+                    LAUNCHER.validate_audit_history(
+                        [('returned', before), ('reopened', after)], app,
+                        app_pid=T.APP_PID, reactivation='reopened')
 
 
 class CalculatorAuditHistoryTests(unittest.TestCase):
@@ -561,6 +645,31 @@ class CalculatorAuditHistoryTests(unittest.TestCase):
             self.validate(T.calc_serial(states={
                 'reopened': {'active': T.CALC_HOME['home_window']}}))
 
+    def test_earlier_live_invoker_and_home_pid_collision_are_rejected(self):
+        # The future activation invoker is already a live process at returned
+        # while its first audit event only appears at the re-tap.
+        early_live = T.calc_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID, T.REOPEN_INVOKER_PID])
+        with self.assertRaisesRegex(ValueError, 'was live earlier'):
+            self.validate(T.calc_serial(states={'returned': {'state': early_live}}))
+        # A still-running Home PID cannot stand in for an exited invoker with
+        # the pinned digest: the Home PID is excluded in the sample identity
+        # check even though Home is not an applauncherd child process.
+        home_as_dead_invoker = T.calc_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
+                    T.invoker_event(T.HOME_PID, md5=LAUNCHER.INVOKER_MD5)])
+        for stage in ('reopened', 'final'):
+            with self.subTest(stage=stage, case='dead'):
+                with self.assertRaisesRegex(ValueError, 'collides with the Home process'):
+                    self.validate(T.calc_serial(states={stage: {'state': home_as_dead_invoker}}))
+        home_as_live_invoker = T.calc_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID, T.HOME_PID],
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('calc', T.APP_PID),
+                    T.invoker_event(T.HOME_PID)])
+        with self.assertRaisesRegex(ValueError, 'collides with the Home process'):
+            self.validate(T.calc_serial(states={'opened': {'state': home_as_live_invoker}}))
+
     def test_duplicate_app_grant_is_rejected_in_every_observation(self):
         serial = T.calc_serial()
         app_line = T.app_event('calc', T.APP_PID).encode() + b'\n'
@@ -648,6 +757,24 @@ class NotesAuditHistoryTests(unittest.TestCase):
                     T.invoker_event(T.RESUME_INVOKER_PID)])
         with self.assertRaisesRegex(ValueError, 'not a live invoker'):
             self.run_resume(resume_state=no_digest_state)
+
+    def test_earlier_live_invoker_and_home_pid_collision_are_rejected(self):
+        early_live = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID, T.RESUME_INVOKER_PID])
+        with self.assertRaisesRegex(ValueError, 'was live earlier'):
+            self.run_resume(serial=T.keyboard_serial(states={'returned': {'state': early_live}}))
+        home_as_dead_invoker = T.notes_state(
+            app_pid=T.APP_PID,
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.HOME_PID, md5=LAUNCHER.INVOKER_MD5)])
+        with self.assertRaisesRegex(ValueError, 'collides with the Home process'):
+            self.run_resume(resume_state=home_as_dead_invoker)
+        home_as_live_invoker = T.notes_state(
+            app_pid=T.APP_PID, invoker_pids=[T.INVOKER_PID, T.HOME_PID],
+            compat=[T.invoker_event(T.INVOKER_PID), T.app_event('notes', T.APP_PID),
+                    T.invoker_event(T.HOME_PID)])
+        with self.assertRaisesRegex(ValueError, 'collides with the Home process'):
+            self.run_resume(resume_state=home_as_live_invoker)
 
     def test_duplicate_grants_lost_history_and_pid_reappearance_are_rejected(self):
         extra_empty = T.notes_state(

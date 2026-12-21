@@ -389,6 +389,7 @@ def validate_notes(data, home, frames, *, expected_ime_pid=None, require_pixels=
             raise ValueError('original Notes window is not focused in Chinese run')
         if not re.search(rb'^N00_X11_WINDOW id=' + window + rb' map=2 geometry=864x480\+0\+0 pid=' + pid + rb' class=' + keyboard.NOTES_CLASS_HEX + rb'$', block, re.M):
             raise ValueError('original Notes window geometry changed in Chinese run')
+        keyboard.validate_notes_stacking(block, home['home_window'], window, active)
         if notes_window is not None and window.decode() != notes_window:
             raise ValueError('Notes window changed during the Chinese Pinyin workflow')
         notes_window = window.decode()
