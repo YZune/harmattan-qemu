@@ -167,13 +167,21 @@ controller before opening or creating any profile or run directory:
 `HARMATTAN_USER_PROFILE` (with the lock screen on or off). Use a disposable
 snapshot. Every English, Chinese and resume observation must also carry exactly
 one `N00_X11_INSPECT_OK` completion marker, and a non-zero X11 inspector status
-fails the command before the Notes database read can run. Each re-tap resume
-compares the cumulative adapter history with the return-to-Home observation and
-requires exactly one fresh invoker activation event with a positive, previously
-unseen PID while the original application PID, window and single grant stay
-unchanged. Mapped Notes windows are counted before any geometry filter: one
-mapped, managed Notes window per observation is required, and unmapped helper
-windows are ignored.
+fails the command before the Notes database read can run. Mapped Notes and
+Calculator windows are counted by PID and WM_CLASS before any geometry filter,
+including signed/negative X11 offsets such as `864x480+-8+0`: exactly one
+mapped, managed window per observation is required, then its XID, 864×480
+geometry, foreground state and stacking order are checked, and unmapped helper
+windows are ignored. Audit history is checked across every observation of one
+application audit period (the keyboard period ends before the Calculator
+period starts): exactly one matching `event=app` grant, the initial observation
+exactly one invoker activation plus that grant, and later observations must
+extend the ordered immutable `(event, name, value, exe_md5)` list by an exact
+prefix. Only the re-tap may add one invoker event, and only with a positive PID
+that has never appeared in that audit period; a short-lived invoker may be live
+at one sample and exited at the next (its `live` flag is derived per sample and
+is not part of the immutable history), while live-process identity and
+exited-invoker digest evidence are still validated in every sample.
 
 ## What is verified
 
@@ -184,17 +192,18 @@ Verified in the recorded runs (see the [validation record](launcher-validation.j
 | Startup identity | PASS — daemon + e/m/q/d boosters, Qt prewarm in the M booster, booster→daemon PPID, pinned binaries, `/tmp/boost*` sockets, no app before the tap. |
 | Calculator cold open | PASS — Home icon tap reaches the original invoker (adapter grant) → applauncherd → M booster. Boosted PID/exe (`applauncherd.bin`), app module mapping, same PID and X11 window ownership pass. The `ZERO_RGB` frame matches the pinned original Calculator. |
 | Calculator `2 + 3 = 5` and return | PASS — the `FIVE_RGB` pin matches and the edge swipe returns to the original Home frame. |
-| Calculator same-instance resume | PASS — after returning to Home, the Calculator icon tap starts a second original invoker which the snapshot `--single-instance` path lets the pinned single-instance plugin raise the existing window (`01000002`, same PID 484). The activation invoker (PID 2535) exits; its adapter event is accepted only with the pinned executable digest and must be a new distinct event in the cumulative invoker history. The final edge swipe returns to Home. |
-| Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions, and the same Notes re-tap resume check) still passes unchanged (`run.j74PVS`: `PASS: original keyboard, Notes, Calculator transitions and GPU`, motion `black_free=True`). |
+| Calculator same-instance resume | PASS — after returning to Home, the Calculator icon tap starts a second original invoker which the snapshot `--single-instance` path lets the pinned single-instance plugin raise the existing window (`01000002`, same PID 484). The activation invoker (PID 2535, or 6169 in the joint run) is recorded with the pinned executable digest and must be a new distinct event in the ordered invoker history; it may still be alive at the `reopened` sample and have exited by `final`, as long as each sample's process evidence is valid and the immutable audit fields agree. The final edge swipe returns to Home. |
+| Default path | PASS — the direct `/usr/bin/invoker` excerpt is rejected in original observations and the existing `--usability-headless-diagnostic` (keyboard, Notes save, Calculator transitions, and the same Notes re-tap resume check) still passes unchanged (`run.4lYrXo`: `PASS: original keyboard, Notes, Calculator transitions and GPU`, motion `black_free=True`). |
 | Persistent-profile guard | PASS — `--launcher-headless-diagnostic` with `HARMATTAN_USER_PROFILE` (lock screen off) is refused with exit 2 by the shell launcher before a run directory exists, and `--launcher original --profile ...` is refused by the Python controller before the output directory or profile is opened. The temporary profile tree is byte/mode/mtime unchanged; the direct launcher is unaffected. |
 | X11 inspection failure propagation | PASS — `keyboard-inspect` calls `inspect_keyboard_notes` directly and the function returns the `perl /tmp/n00-shell-x11.pl` status before the database read; a stub harness runs the real guest shell source with a partial X11 report and exit 17 and observes exit 17, no database helper call and no launcher state. English, Chinese and resume validators require exactly one `N00_X11_INSPECT_OK` per observation. |
-| Fresh invoker activation history | PASS — the return-to-Home history and the re-tap history must differ by exactly one new invoker activation event with a positive, previously unseen PID while the app PID, window and single app grant stay unchanged (Notes 1019 → 1019 + 4231; Calculator 4973 → 4973 + 6162). Missing, repeated, stale, invalid-PID and extra-grant cases fail for both apps. |
-| Mapped Notes window evidence | PASS — mapped Notes windows are counted by PID/class before any geometry filter; exactly one mapped, managed Notes window is required per observation and its ID, 864×480 geometry and foreground state are then checked. A second mapped Notes window at 854×480 is rejected ([`duplicate Notes window`]); unmapped helper windows are ignored. |
-| Notes through the original chain | PASS — boosted Notes (PID 493 in `run.uMbIT1`) opens its original "Add your first note" screen and editor; after the editor tap the Maliit keyboard window (`00a00002`) is mapped (`map=2`), the probe types `Qemu` with real text responses and Backspace, the saved note is read back from the real Notes database (`51656D75`), the uppercase/lowercase/symbol/reopen keyboard pixel hashes match the pinned layouts, the popup band is clean, and the original launcher/Notes identity checks pass for every stage. |
-| Notes same-instance resume | PASS — after the keyboard probe returned to Home, re-tapping the Notes icon went through the original invoker → applauncherd → `--single-instance` chain: the same boosted Notes process (PID 493 in `run.uMbIT1`) and the same X11 window (`00e00002`, `map=2`, 864×480) came back to the foreground, no second Notes process or window appeared, the saved text `51656D75` was still in the real Notes database, and the resume launcher state passed `validate_app_block` with a second, fresh adapter invoker event (invoker PID 4231, pinned exe digest). The probe then swiped back to Home and closed Notes for the Calculator transition phase. The default direct path validates the same re-tap (PID 622, window `01000002` in `run.j74PVS`). |
-| Notes keyboard show/hide transitions | PASS — with display handoff enabled (see below) the strict show/hide motion gate reports zero black samples in all four transitions of `run.uMbIT1`: show 0/375 samples, hide-save 0/233, show-again 0/240, hide-cancel 0/173 (maximum non-black pixels stay around 25k of 414720). |
-| Calculator transitions (original mode) | PASS — the original launcher's Calculator transition probe reports intermediate frames and zero black samples in all four stages of `run.uMbIT1`: `open` 0/334, `return` 0/121, `restore` 0/88, `final` 0/121. The run ends with `PASS: original keyboard, Notes, Calculator transitions and GPU`. |
-| Chinese launcher run | PASS — `run.Nq0uGa` (display handoff enabled): original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin in original mode; the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidates and commit work, the saved note reads back as 你好 from the real Notes database, the launcher identity blocks pass for every stage, and the original Home frame returns. |
+| Immutable invoker history | PASS — the ordered immutable audit events are compared across every observation of an audit period: exactly one matching `event=app` grant, the first observation exactly one invoker activation plus that grant, and each later observation an exact prefix extension. Only the re-tap adds one invoker event, with a positive PID never seen in that period (Notes 1026 → 1026 + 4238; Calculator 4980 → 4980 + 6169). A verified invoker that is live at `reopened` and exits by `final` is accepted because only immutable fields (PID, event order, executable digest) are compared; a missing/repeated/stale event, duplicate grant, lost history, reappearing PID, invalid PID or altered digest fails for both apps. The audit period resets between Notes and Calculator. |
+| Calculator mapped-window evidence | PASS — mapped Calculator windows are counted by PID/class before geometry (same shared helper as Notes): a second managed `map=2` Calculator window at `854x480+0+0`, `864x480+-8+0`, `864x480+0+-8` or `480x864+0+0` is rejected while the original XID stays focused and topmost; a single wrong-geometry window, an unmanaged window and bad stacking order are rejected; an unmapped helper window is ignored. |
+| Mapped Notes window evidence | PASS — mapped Notes windows are counted by PID/class before any geometry filter, including signed/negative offsets (`864x480+-8+0`, `864x480+0+-8`); exactly one mapped, managed Notes window is required per observation and its ID, 864×480 geometry and foreground state are then checked. A second mapped Notes window at another size or offset is rejected ([`duplicate Notes window`]); unmapped helper windows are ignored. |
+| Notes through the original chain | PASS — boosted Notes (PID 500 in `run.v5YvwC`) opens its original "Add your first note" screen and editor; after the editor tap the Maliit keyboard window (`00a00002`) is mapped (`map=2`), the probe types `Qemu` with real text responses and Backspace, the saved note is read back from the real Notes database (`51656D75`), the uppercase/lowercase/symbol/reopen keyboard pixel hashes match the pinned layouts, the popup band is clean, and the original launcher/Notes identity checks pass for every stage. |
+| Notes same-instance resume | PASS — after the keyboard probe returned to Home, re-tapping the Notes icon went through the original invoker → applauncherd → `--single-instance` chain: the same boosted Notes process (PID 500 in `run.v5YvwC`) and the same X11 window (`01000002`, `map=2`, 864×480) came back to the foreground, no second Notes process or window appeared, the saved text `51656D75` was still in the real Notes database, and the resume launcher state passed `validate_app_block` with a second, fresh adapter invoker event (invoker PID 4238, pinned exe digest). The probe then swiped back to Home and closed Notes for the Calculator transition phase. The default direct path validates the same re-tap (PID 623, window `01000002` in `run.4lYrXo`). |
+| Notes keyboard show/hide transitions | PASS — with display handoff enabled (see below) the strict show/hide motion gate reports zero black samples in all four transitions of `run.v5YvwC`: show 0/350 samples, hide-save 0/237, show-again 0/240, hide-cancel 0/161 (maximum non-black pixels stay around 25k of 414720). |
+| Calculator transitions (original mode) | PASS — the original launcher's Calculator transition probe reports intermediate frames and zero black samples in all four stages of `run.v5YvwC`: `open` 0/333, `return` 0/122, `restore` 0/88, `final` 0/122. The run ends with `PASS: original keyboard, Notes, Calculator transitions and GPU`. |
+| Chinese launcher run | PASS — `run.ENcOsD` (display handoff enabled): original launcher, System UI typography, Chinese locale/catalogs and Sogou Pinyin in original mode; the Maliit keyboard maps in all seven pinyin stages, the layout switch, candidates and commit work, the saved note reads back as 你好 from the real Notes database, the launcher identity blocks pass for every stage, and the original Home frame returns. |
 
 ## Resolved: keyboard show/hide flash and Calculator cold-open gap
 
@@ -202,7 +211,7 @@ Earlier drafts of this stage failed the strict keyboard show/hide motion gate
 on full-black frames in every transition (show 18–20 samples, hide-save 5–7,
 show-again 26–29, hide-cancel 4–5; the direct baseline has zero) and the
 Calculator cold open left a ~0.55 s black gap after the Home slide-out. Both
-are resolved; the recorded post-review run `run.uMbIT1` passes every gate:
+are resolved; the recorded post-review run `run.v5YvwC` passes every gate:
 
 - **Keyboard show/hide.** With the full-screen self-composited Maliit input
   method window on the software Xorg, the compositor's map handler redirects
@@ -216,8 +225,8 @@ are resolved; the recorded post-review run `run.uMbIT1` passes every gate:
   launcher diagnostics did not pass that option. `--launcher-headless-diagnostic`
   and `--launcher-chinese-headless-diagnostic` now enable display handoff
   too: the strict motion gate reports zero black samples in all four
-  transitions (`run.uMbIT1`: show 0/375, hide-save 0/233, show-again 0/240,
-  hide-cancel 0/173), with 11 completed overlay handoff pairs and 2 completed
+  transitions (`run.v5YvwC`: show 0/350, hide-save 0/237, show-again 0/240,
+  hide-cancel 0/161), with 11 completed overlay handoff pairs and 2 completed
   input handoff presentations/restores for the Maliit window
   (`N00_COMPOSITOR_INPUT_HANDOFF_*`). A temporary compositor trace probe
   (LD_PRELOAD next to the matrices helper; reverted) had shown the same
@@ -231,8 +240,8 @@ are resolved; the recorded post-review run `run.uMbIT1` passes every gate:
   out of scope here, so the snapshot-local Exec lines now drop the splash
   arguments — leaving the rest of the original launch contract untouched.
   The Calculator transition probe then reports intermediate frames and zero
-  black samples in all four stages (`open` 0/334, `return` 0/121, `restore`
-  0/88, `final` 0/121).
+  black samples in all four stages (`open` 0/333, `return` 0/122, `restore`
+  0/88, `final` 0/122).
 - After the keyboard phase the probe re-taps the Notes icon from Home
   (single-instance resume), then closes Notes and clears only the adapter
   audit lines recorded for the keyboard phase, so the Calculator transition
