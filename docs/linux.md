@@ -18,14 +18,20 @@ The recorded host was Debian 13.6 x86_64, Python 3.12.14, GCC 14.2, Clang/LLD 19
 
 ```sh
 sudo apt install build-essential git curl xz-utils file perl ninja-build pkg-config \
-  python3 python3-venv python3-distlib python3-pil meson \
+  python3 python3-venv python3-distlib python3-pil meson bzip2 \
   libglib2.0-dev libpixman-1-dev libslirp-dev libfdt-dev libosmesa6-dev \
   clang-19 lld-19 e2fsprogs 7zip liblzo2-2
 export HARMATTAN_ARMEL_CLANG=clang-19
 export HARMATTAN_DEBUGFS=/usr/sbin/debugfs
 ```
 
-Pillow must be importable by the Python used for the launcher. It only exports diagnostic PPM captures as lossless PNGs and verifies the decoded RGB bytes. Compiler/linker and shared-library search paths may instead point at a private dependency installation. The recorded run used private official Debian packages; it did not replace system libraries.
+Pillow must be importable by the Python used by the launcher. It only exports diagnostic PPM captures as lossless PNGs and verifies the decoded RGB bytes. Compiler/linker and shared-library search paths may instead point at a private dependency installation. The recorded run used private official Debian packages; it did not replace system libraries. On a host without root privileges, extract the distribution packages into a private prefix (for example with `dpkg-deb -x`), expose that prefix's compiler, pkg-config, include and library paths, and make sure its runtime shared-library links resolve before configuring QEMU. Keep private rendering paths out of the Godot frontend environment as noted in the [native window guide](linux-native.md).
+
+The recorded tool versions are the validated reference; newer hosts have known compatibility traps:
+
+- `clang-19`/`lld-19` may not be packaged by newer distributions. With newer glibc (for example 2.44's const-preserving `memchr`), the pinned DTC subproject fails its own `-Werror` under Clang 22 or GCC 15 because it assigns the result to `char *`. Use a validated toolchain or suppress only that host-compiler warning; do not edit the pinned DTC source.
+- On Ubuntu 26.10, `/usr/bin/cut` is the uutils implementation and `cut -sd= -f1` returns empty. DGLES `configure` then writes empty `config-*.mak` values and the build ends with `No frontends enabled!`. Put GNU coreutils first on `PATH` (Ubuntu's `gnu-coreutils` package provides `gnucut`; link or wrap it as `cut`).
+- QEMU's default ARM blob handling requires `bzip2` unless `install_blobs` is disabled; it is included in the package list above.
 
 Before downloading or building, inspect the source-build prerequisites:
 
@@ -57,12 +63,16 @@ EOF
 tar -xOf downloads/tools/Harmattan-QEMU-0.1.0-preview.1-sources.tar.gz \
   harmattan-qemu-sources/project/downloads/tools/gles-libs_1.4.2-3+0m6.tar.gz \
   > downloads/tools/gles-libs_1.4.2-3+0m6.tar.gz
+tar -xOf downloads/tools/Harmattan-QEMU-0.1.0-preview.1-sources.tar.gz \
+  harmattan-qemu-sources/project/downloads/tools/qemu-dtc-b6910bec.tar \
+  > downloads/tools/qemu-dtc-b6910bec.tar
 sha256sum --check <<'EOF'
 2a611910254d877b76d4da26bbf679b9341a63f9eb2453790daf10928a188711  downloads/tools/gles-libs_1.4.2-3+0m6.tar.gz
+9e37560fd55be30d991118ba8dad60c5c0cb924227cb2671a7543bd6dec3d547  downloads/tools/qemu-dtc-b6910bec.tar
 EOF
 ```
 
-Stop on a checksum failure. The build scripts independently verify both pinned input archives. The source-kit member and its complete checksum were verified locally on 2026-10-08. See [source attribution](sources.md) and [NOTICE](../NOTICE); components retain their own licenses.
+Stop on a checksum failure. The build scripts independently verify the pinned QEMU/DGLES archives (and the DTC archive when present). The source-kit members and their complete checksums were verified locally on 2026-10-08. The same kit also contains `qemu-9.1.3.tar.xz`, which matches the hash checked above; extracting that member is an equivalent fallback when the official QEMU download is unavailable. Keep `qemu-dtc-b6910bec.tar` in `downloads/tools/` so the builder uses the pinned DTC subproject from step 3 instead of fetching it. See [source attribution](sources.md) and [NOTICE](../NOTICE); components retain their own licenses.
 
 ## 3. Build and check without firmware
 
@@ -86,9 +96,9 @@ python3 -B scripts/harmattan-qemu/smoke-qemu-linux-cleanup.py \
 
 The cleanup probe requires glibc and a fresh output directory. Its tiny synthetic ARM fixture checks prelaunch/running/paused worker teardown before libc process-exit handlers; it does not boot an operating system or create a Mesa rendering context. The DGLES smoke separately checks real Mesa contexts, pixels and teardown.
 
-QEMU's first configure may fetch its pinned Meson subprojects. A complete build requires the ordinary compiler/development dependencies above. The binaries stay in the selected build tree; this is not a relocatable release package.
+QEMU's first configure may fetch pinned Meson subprojects. With the DTC archive from step 2 in `downloads/tools/`, the builder supplies that pinned subproject and does not fetch it. A complete build requires the ordinary compiler/development dependencies above. The binaries stay in the selected build tree; this is not a relocatable release package.
 
-Keep the exact renderer printed by the successful DGLES smoke test. The historical result was `llvmpipe (LLVM 19.1.7, 256 bits)`. The guest validator requires an explicit exact match, not any renderer that happens to contain `Mesa`.
+Keep the exact renderer printed by the successful DGLES smoke test in `RENDERER` for the later commands, for example `RENDERER='llvmpipe (LLVM 19.1.7, 256 bits)'` with the value replaced by your local smoke output. The historical result was `llvmpipe (LLVM 19.1.7, 256 bits)`. The guest validator requires an explicit exact match, not any renderer that happens to contain `Mesa`.
 
 ## 4. Prepare the historical guest locally
 
@@ -99,17 +109,19 @@ Reserve at least 30 GiB free for downloads, intermediate files and sparse output
 ```sh
 HARMATTAN_LINUX_BUILD="$HARMATTAN_PORT_WORKSPACE/qemu-9.1.3-interaction/build-linux-interaction"
 export LD_LIBRARY_PATH="$HARMATTAN_DGLES_ROOT/objs-x86_64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+SEVENZIP="$(command -v 7zz || command -v 7z)"
+: "${SEVENZIP:?7-Zip (7zz or 7z) is required}"
 python3 -B scripts/prepare-guest.py \
   --sdk-exe downloads/guest-media/Qt_SDK_Win_offline_v1_1_2_en.exe \
   --firmware downloads/guest-media/DFL61_HARMATTAN_40.2012.21-3_PR_LEGACY_001-OEM1-958_ARM.bin \
   --output extracted/guest-from-original-media-linux \
-  --sevenzip "$(command -v 7zz)" --debugfs "$HARMATTAN_DEBUGFS" \
+  --sevenzip "$SEVENZIP" --debugfs "$HARMATTAN_DEBUGFS" \
   --lzo-library /usr/lib/x86_64-linux-gnu/liblzo2.so.2 \
   --qemu-img "$HARMATTAN_LINUX_BUILD/qemu-img" \
   --qemu-system-arm "$HARMATTAN_LINUX_BUILD/qemu-system-arm"
 ```
 
-Use your distribution's actual 7-Zip executable (`7z` on some installations). Preparation verifies media and ABI identities, adapts only the new disk inside the offline guest, then requires both the completion marker and clean QEMU exit. Failed preparation retains its stage for diagnosis. Do not run the guest overlay apply script on the host.
+Use your distribution's actual 7-Zip executable; the Ubuntu `7zip` package installs `7z`, while other installations may provide `7zz`, and the command above selects either. The `LD_LIBRARY_PATH` export is for the preparation QEMU process; remove it from the environment used to launch the Godot frontend, as described in the [native window guide](linux-native.md). Preparation verifies media and ABI identities, adapts only the new disk inside the offline guest, then requires both the completion marker and clean QEMU exit. Failed preparation retains its stage for diagnosis. Do not run the guest overlay apply script on the host.
 
 ## 5. Run the bounded UI diagnostics
 
@@ -120,7 +132,7 @@ python3 -B scripts/harmattan-qemu/run-linux-ui.py \
   --build-root "$HARMATTAN_LINUX_BUILD" \
   --dgles-runtime "$HARMATTAN_DGLES_ROOT/objs-x86_64" \
   --prepared-root extracted/guest-from-original-media-linux \
-  --renderer 'llvmpipe (LLVM 19.1.7, 256 bits)' --mode startup
+  --renderer "$RENDERER" --mode startup
 ```
 
 After startup passes, repeat with `--mode usability --timeout 900` for original Home, Notes/Maliit, Calculator and bounded transition checks. Each invocation creates its own diagnostic directory; `--output` can select a new one. `--prepare-only` builds the pinned ARM guest helpers without starting the UI.

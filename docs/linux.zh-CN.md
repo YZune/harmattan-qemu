@@ -18,14 +18,20 @@
 
 ```sh
 sudo apt install build-essential git curl xz-utils file perl ninja-build pkg-config \
-  python3 python3-venv python3-distlib python3-pil meson \
+  python3 python3-venv python3-distlib python3-pil meson bzip2 \
   libglib2.0-dev libpixman-1-dev libslirp-dev libfdt-dev libosmesa6-dev \
   clang-19 lld-19 e2fsprogs 7zip liblzo2-2
 export HARMATTAN_ARMEL_CLANG=clang-19
 export HARMATTAN_DEBUGFS=/usr/sbin/debugfs
 ```
 
-启动器所用 Python 必须能够导入 Pillow。它只把诊断 PPM 无损导出为 PNG，并检查解码后的 RGB 字节一致。也可以通过编译器、链接器和动态库搜索路径使用私有依赖目录。记录中的运行使用单独解包的 Debian 官方软件包，未替换系统库。
+启动器所用 Python 必须能够导入 Pillow。它只把诊断 PPM 无损导出为 PNG，并检查解码后的 RGB 字节一致。也可以通过编译器、链接器和动态库搜索路径使用私有依赖目录。记录中的运行使用单独解包的 Debian 官方软件包，未替换系统库。在没有 root 权限的主机上，可以把发行版软件包解包到私有前缀（例如使用 `dpkg-deb -x`），把该前缀的编译器、pkg-config、头文件和库路径加入构建环境，并在配置 QEMU 前确认运行时共享库链接可解析。按[原生窗口指南](linux-native.zh-CN.md)的说明，不要把私有的渲染库路径暴露给 Godot 前端环境。
+
+记录的版本是已验证的参考值；较新的主机存在以下已知兼容性问题：
+
+- 新发行版可能不提供 `clang-19`/`lld-19`。在较新的 glibc（例如 2.44 中保持 const 的 `memchr`）下，固定的 DTC 子项目在 Clang 22 或 GCC 15 下会因为把结果赋给 `char *` 而触发自身的 `-Werror`。使用已验证的工具链，或仅在宿主编译器中关闭这一条警告；不要修改固定的 DTC 源码。
+- 在 Ubuntu 26.10 上，`/usr/bin/cut` 是 uutils 实现，`cut -sd= -f1` 返回空。DGLES `configure` 因此写入空的 `config-*.mak` 值，构建最终报 `No frontends enabled!`。请把 GNU coreutils 放到 `PATH` 前面（Ubuntu 的 `gnu-coreutils` 包提供 `gnucut`；可将其链接或包装为 `cut`）。
+- QEMU 默认的 ARM blob 处理需要 `bzip2`，除非禁用 `install_blobs`；上面的软件包列表已包含它。
 
 下载或构建前，可以先检查源码构建前提：
 
@@ -57,12 +63,16 @@ EOF
 tar -xOf downloads/tools/Harmattan-QEMU-0.1.0-preview.1-sources.tar.gz \
   harmattan-qemu-sources/project/downloads/tools/gles-libs_1.4.2-3+0m6.tar.gz \
   > downloads/tools/gles-libs_1.4.2-3+0m6.tar.gz
+tar -xOf downloads/tools/Harmattan-QEMU-0.1.0-preview.1-sources.tar.gz \
+  harmattan-qemu-sources/project/downloads/tools/qemu-dtc-b6910bec.tar \
+  > downloads/tools/qemu-dtc-b6910bec.tar
 sha256sum --check <<'EOF'
 2a611910254d877b76d4da26bbf679b9341a63f9eb2453790daf10928a188711  downloads/tools/gles-libs_1.4.2-3+0m6.tar.gz
+9e37560fd55be30d991118ba8dad60c5c0cb924227cb2671a7543bd6dec3d547  downloads/tools/qemu-dtc-b6910bec.tar
 EOF
 ```
 
-摘要失败时应停止。构建脚本还会独立校验两个固定归档。上述源码包成员和完整摘要已于 2026-10-08 实际解包核对。各组件保留原有许可，见[来源说明](sources.zh-CN.md)与 [NOTICE](../NOTICE)。
+摘要失败时应停止。构建脚本还会独立校验固定的 QEMU/DGLES 归档（以及存在时的 DTC 归档）。上述源码包成员及其完整摘要已于 2026-10-08 实际解包核对。同一源码包也包含与上面校验摘要一致的 `qemu-9.1.3.tar.xz`；官方 QEMU 下载不可用时，解出该成员是等价的后备方式。把 `qemu-dtc-b6910bec.tar` 保留在 `downloads/tools/` 中，构建器就会使用第 3 步所需的固定 DTC 子项目而不再联网获取。各组件保留原有许可，见[来源说明](sources.zh-CN.md)与 [NOTICE](../NOTICE)。
 
 ## 3. 无固件构建与检查
 
@@ -86,9 +96,9 @@ python3 -B scripts/harmattan-qemu/smoke-qemu-linux-cleanup.py \
 
 清理检查需要 glibc，输出目录必须尚不存在。极小的合成 ARM 程序检查 prelaunch/running/paused 状态下线程先于 libc 退出处理释放，不启动操作系统或创建 Mesa 渲染上下文。DGLES smoke 独立检查真实 Mesa 上下文、像素和退出。
 
-首次 QEMU 配置可能下载固定的 Meson 子项目，完整构建还需要上述编译器和开发库。二进制保留在所选构建目录中；这不是可搬移的发行包。
+首次 QEMU 配置可能下载固定的 Meson 子项目。若 `downloads/tools/` 中有第 2 步的 DTC 归档，构建器会提供该固定子项目而不再获取它。完整构建还需要上述编译器和开发库。二进制保留在所选构建目录中；这不是可搬移的发行包。
 
-保存 DGLES smoke 成功输出的准确 renderer。历史结果为 `llvmpipe (LLVM 19.1.7, 256 bits)`。客体验证器要求显式传入并完全匹配，不能只因字符串包含 `Mesa` 就接受。
+把 DGLES smoke 成功输出的准确 renderer 保存到后续命令使用的 `RENDERER`，例如 `RENDERER='llvmpipe (LLVM 19.1.7, 256 bits)'`，但应替换为本机 smoke 的实际输出。历史结果为 `llvmpipe (LLVM 19.1.7, 256 bits)`。客体验证器要求显式传入并完全匹配，不能只因字符串包含 `Mesa` 就接受。
 
 ## 4. 在本地准备历史客体
 
@@ -99,17 +109,19 @@ python3 -B scripts/harmattan-qemu/smoke-qemu-linux-cleanup.py \
 ```sh
 HARMATTAN_LINUX_BUILD="$HARMATTAN_PORT_WORKSPACE/qemu-9.1.3-interaction/build-linux-interaction"
 export LD_LIBRARY_PATH="$HARMATTAN_DGLES_ROOT/objs-x86_64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+SEVENZIP="$(command -v 7zz || command -v 7z)"
+: "${SEVENZIP:?7-Zip (7zz or 7z) is required}"
 python3 -B scripts/prepare-guest.py \
   --sdk-exe downloads/guest-media/Qt_SDK_Win_offline_v1_1_2_en.exe \
   --firmware downloads/guest-media/DFL61_HARMATTAN_40.2012.21-3_PR_LEGACY_001-OEM1-958_ARM.bin \
   --output extracted/guest-from-original-media-linux \
-  --sevenzip "$(command -v 7zz)" --debugfs "$HARMATTAN_DEBUGFS" \
+  --sevenzip "$SEVENZIP" --debugfs "$HARMATTAN_DEBUGFS" \
   --lzo-library /usr/lib/x86_64-linux-gnu/liblzo2.so.2 \
   --qemu-img "$HARMATTAN_LINUX_BUILD/qemu-img" \
   --qemu-system-arm "$HARMATTAN_LINUX_BUILD/qemu-system-arm"
 ```
 
-使用发行版实际安装的 7-Zip 名称，部分环境是 `7z`。准备脚本验证原始材料和 ABI 身份，只在离线客体内适配新盘，同时要求完成标记和 QEMU 正常退出。失败时保留临时目录供诊断。不得在宿主上执行客体 overlay 应用脚本。
+使用发行版实际安装的 7-Zip 名称；Ubuntu 的 `7zip` 包安装 `7z`，其他环境可能提供 `7zz`，上面的命令会任选其一。这里的 `LD_LIBRARY_PATH` 导出只用于准备阶段的 QEMU 进程；启动 Godot 前端时请将其从环境中移除，详见[原生窗口指南](linux-native.zh-CN.md)。准备脚本验证原始材料和 ABI 身份，只在离线客体内适配新盘，同时要求完成标记和 QEMU 正常退出。失败时保留临时目录供诊断。不得在宿主上执行客体 overlay 应用脚本。
 
 ## 5. 运行有界 UI 诊断
 
@@ -120,7 +132,7 @@ python3 -B scripts/harmattan-qemu/run-linux-ui.py \
   --build-root "$HARMATTAN_LINUX_BUILD" \
   --dgles-runtime "$HARMATTAN_DGLES_ROOT/objs-x86_64" \
   --prepared-root extracted/guest-from-original-media-linux \
-  --renderer 'llvmpipe (LLVM 19.1.7, 256 bits)' --mode startup
+  --renderer "$RENDERER" --mode startup
 ```
 
 启动检查通过后，将末尾改为 `--mode usability --timeout 900`，验证原版 Home、Notes/Maliit、Calculator 及有界切换采样。每次运行新建诊断目录，也可用 `--output` 指定新目录。`--prepare-only` 只构建固定 ABI 的 ARM 客体辅助程序，不启动 UI。

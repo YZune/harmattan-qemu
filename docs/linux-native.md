@@ -18,22 +18,24 @@ The macOS Cocoa entry point and defaults are unchanged. This Linux work does not
 
 ## Build and launch
 
-First complete [Linux dependencies, source builds, DGLES smoke and guest preparation](linux.md). Keep the selected build/runtime paths and the exact renderer reported by the smoke test. The historical renderer was `llvmpipe (LLVM 19.1.7, 256 bits)`; do not substitute it for a different local result. You also need a graphical desktop that can run Godot's GL Compatibility renderer and an [official Godot 4.6.3](https://github.com/godotengine/godot-builds/releases/tag/4.6.3-stable) executable available as `godot`. Other Godot versions and display environments require separate validation.
+First complete [Linux dependencies, source builds, DGLES smoke and guest preparation](linux.md). Keep the selected build/runtime paths and export the exact renderer reported by the smoke test as `RENDERER` (see [step 3](linux.md#3-build-and-check-without-firmware)). The historical renderer was `llvmpipe (LLVM 19.1.7, 256 bits)`; do not substitute it for a different local result. You also need a graphical desktop that can run Godot's GL Compatibility renderer and an [official Godot 4.6.3](https://github.com/godotengine/godot-builds/releases/tag/4.6.3-stable) executable available as `godot`. Other Godot versions and display environments require separate validation.
 
 ### One command with an owned window
 
-Run from the repository root with the Linux build variables still set:
+Run from the repository root with the Linux build variables still set, but without the guest-preparation `LD_LIBRARY_PATH` exported by the Linux guide:
 
 ```sh
 python3 -B scripts/harmattan-qemu/run-linux-ui.py \
   --build-root "$HARMATTAN_LINUX_BUILD" \
   --dgles-runtime "$HARMATTAN_DGLES_ROOT/objs-x86_64" \
   --prepared-root extracted/guest-from-original-media-linux \
-  --renderer 'llvmpipe (LLVM 19.1.7, 256 bits)' \
+  --renderer "$RENDERER" \
   --mode live --frontend "$(command -v godot)" --timeout 1800
 ```
 
-For the extended Notes new/cancel/reopen and Home-return path, add `--compositor-fbo-fix` to this Python command. The [framebuffer guide](gles-framebuffers.md) documents the bounded FBO implementation and the separate hash/call-site-guarded original-compositor correction selected by this Linux-only, opt-in flag.
+The launcher prepends its selected DGLES runtime for the QEMU controller itself, but it passes your surrounding environment to Godot unchanged. Do not keep the guest-preparation `LD_LIBRARY_PATH` (or surfaceless EGL settings such as `EGL_PLATFORM`) in that environment: an inherited guest library path can make the desktop window select the wrong GL libraries. For the system Mesa setup above, run `unset LD_LIBRARY_PATH` before the live command; with a private OSMesa/DGLES installation, start Godot from a clean environment instead of exporting its search paths globally.
+
+For the extended Notes new/cancel/reopen and Home-return path, add `--compositor-fbo-fix` to this Python command. Without it, the original compositor can issue a rejected framebuffer bind during Notes workflows and fail the strict quit gate. The [framebuffer guide](gles-framebuffers.md) documents the bounded FBO implementation and the separate hash/call-site-guarded original-compositor correction selected by this Linux-only, opt-in flag.
 
 The launcher selects a fresh session below its run output and opens the native window after checking the controller-created session and startup status. The window can show startup progress before Home is ready; input remains gated by the existing guest validation. Add `--metrics` once to enable both controller and frontend timing. `--live-session` may override the fresh path. An unavailable desktop or failed frontend is an error; there is no automatic display fallback.
 
@@ -43,7 +45,7 @@ The launcher supervises the frontend and controller together. A window exit alon
 
 Run both commands from this repository root, as the same user. Choose a new absolute session path for every launch; the controller creates it. Do not reuse a previous session or share its files with another user. The example basename below can be changed, but both terminals must use the same path.
 
-In terminal 1, with the build variables from the Linux guide still set:
+In terminal 1, with the selected build variables and `RENDERER` set (but without the guest `LD_LIBRARY_PATH`):
 
 ```sh
 export HARMATTAN_LIVE_SESSION="$PWD/extracted/linux-native-session-01"
@@ -51,7 +53,7 @@ python3 -B scripts/harmattan-qemu/run-linux-ui.py \
   --build-root "$HARMATTAN_LINUX_BUILD" \
   --dgles-runtime "$HARMATTAN_DGLES_ROOT/objs-x86_64" \
   --prepared-root extracted/guest-from-original-media-linux \
-  --renderer 'llvmpipe (LLVM 19.1.7, 256 bits)' \
+  --renderer "$RENDERER" \
   --mode live --live-session "$HARMATTAN_LIVE_SESSION" --timeout 1800
 ```
 
@@ -63,6 +65,8 @@ In terminal 2:
 godot --path ports/linux-native-ui -- \
   --session "$PWD/extracted/linux-native-session-01"
 ```
+
+Keep the guest `LD_LIBRARY_PATH` out of the terminal 2 environment as well; Godot must use the desktop's GL libraries.
 
 The timeout is a bounded controller budget, including guest startup, not 30 minutes of guaranteed interactive use after Home appears. Live mode accepts 1–1800 seconds. Build/preparation time is separate. `--output` may select a fresh diagnostic output directory. By default this path uses a disposable qcow2 overlay and snapshots: Notes saved in the guest are discarded at exit. Keep the prepared base quiescent. Prebuilt-package settings and the Cocoa HARMATTAN_USER_PROFILE environment variable remain unsupported; select Linux persistence explicitly as below.
 
