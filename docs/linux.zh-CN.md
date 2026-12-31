@@ -30,7 +30,7 @@ export HARMATTAN_DEBUGFS=/usr/sbin/debugfs
 记录的版本是已验证的参考值；较新的主机存在以下已知兼容性问题：
 
 - 新发行版可能不提供 `clang-19`/`lld-19`。在较新的 glibc（例如 2.44 中保持 const 的 `memchr`）下，固定的 DTC 子项目在 Clang 22 或 GCC 15 下会因为把结果赋给 `char *` 而触发自身的 `-Werror`。使用已验证的工具链，或仅在宿主编译器中关闭这一条警告；不要修改固定的 DTC 源码。
-- 在 Ubuntu 26.10 上，`/usr/bin/cut` 是 uutils 实现，`cut -sd= -f1` 返回空。DGLES `configure` 因此写入空的 `config-*.mak` 值，构建最终报 `No frontends enabled!`。请把 GNU coreutils 放到 `PATH` 前面（Ubuntu 的 `gnu-coreutils` 包提供 `gnucut`；可将其链接或包装为 `cut`）。
+- 在 Ubuntu 26.10 上，`/usr/bin/cut` 是 uutils 实现，`cut -sd= -f1` 返回空。DGLES `configure` 因此写入空的 `config-*.mak` 值，构建最终报 `No frontends enabled!`。请把 GNU coreutils 放到 `PATH` 前面（Ubuntu 的 `gnu-coreutils` 包提供 `gnucut`；可将其链接或包装为 `cut`）。修正 `PATH` 后，请换用新的 `HARMATTAN_DGLES_WORKSPACE` 并同步更新 `HARMATTAN_DGLES_ROOT` 再重试：`config-x86_64.mak` 存在时构建器会跳过 `configure`，因此失败的工作目录可能保留旧的空配置并再次报 `No frontends enabled!`。
 - QEMU 默认的 ARM blob 处理需要 `bzip2`，除非禁用 `install_blobs`；上面的软件包列表已包含它。
 
 下载或构建前，可以先检查源码构建前提：

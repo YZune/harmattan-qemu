@@ -33,7 +33,17 @@ python3 -B scripts/harmattan-qemu/run-linux-ui.py \
   --mode live --frontend "$(command -v godot)" --timeout 1800
 ```
 
-启动器会为 QEMU 控制器自身在前面加入所选 DGLES 运行时，但会把外围环境原样传给 Godot。不要把准备客体时的 `LD_LIBRARY_PATH`（或 `EGL_PLATFORM` 等 surfaceless EGL 设置）留在该环境中：继承的客体库路径可能让桌面窗口选错 GL 库。对上面的系统 Mesa 安装，运行 live 命令前执行 `unset LD_LIBRARY_PATH`；使用私有 OSMesa/DGLES 安装时，请从干净环境启动 Godot，而不要把其搜索路径全局导出。
+启动器会为 QEMU 控制器自身在前面加入所选 DGLES 运行时，但会把外围环境原样传给 Godot。不要把准备客体时的 `LD_LIBRARY_PATH`（或 `EGL_PLATFORM` 等 surfaceless EGL 设置）留在该环境中：继承的客体库路径可能让桌面窗口选错 GL 库。对上面的系统 Mesa 安装，运行 live 命令前执行 `unset LD_LIBRARY_PATH`。
+
+如果私有的 `libOSMesa.so.8` 只能通过 `LD_LIBRARY_PATH` 找到，控制器仍需要该路径，而 Godot 不能继承它。可使用[手动双终端启动](#手动双终端启动)并只在终端 1 保留私有 Mesa 路径；或者继续使用单命令启动器，通过 `--frontend` 传入一个在 exec 官方二进制前清空客体渲染变量的小包装脚本：
+
+```sh
+#!/bin/sh
+unset LD_LIBRARY_PATH EGL_PLATFORM LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER LP_NUM_THREADS MESA_SHADER_CACHE_DIR
+exec /path/to/official/godot "$@"
+```
+
+控制器仍从启动 shell 继承私有 Mesa 路径；Godot 只会看到桌面环境。
 
 要使用扩展的 Notes 新建／取消／重新打开及返回 Home 路径，请在此 Python 命令中添加 `--compositor-fbo-fix`。不添加时，原版合成器在 Notes 流程中可能发起被拒绝的 framebuffer 绑定并使严格退出检查失败。[帧缓冲指南](gles-framebuffers.zh-CN.md)说明了有界 FBO 实现，以及此 Linux 专用、显式启用选项选择的独立原始合成器修正；该修正受哈希和调用点保护。
 
@@ -45,7 +55,7 @@ python3 -B scripts/harmattan-qemu/run-linux-ui.py \
 
 两个命令均在本仓库根目录、以同一用户执行。每次选择一个新的绝对会话路径，由控制器创建；不要复用旧会话或向其他用户共享目录。可更改下面示例的目录名，但两个终端必须指向同一路径。
 
-终端 1 设置选定的构建变量和 `RENDERER`（但不要保留客体 `LD_LIBRARY_PATH`）：
+终端 1 设置选定的构建变量和 `RENDERER`。系统 Mesa 环境不要设置 `LD_LIBRARY_PATH`；如果私有 `libOSMesa.so.8` 需要它，请在此为控制器保留该依赖路径（启动器会自行在前面加入 DGLES 运行时）：
 
 ```sh
 export HARMATTAN_LIVE_SESSION="$PWD/extracted/linux-native-session-01"
@@ -66,7 +76,7 @@ godot --path ports/linux-native-ui -- \
   --session "$PWD/extracted/linux-native-session-01"
 ```
 
-终端 2 也不要继承客体 `LD_LIBRARY_PATH`；Godot 必须使用桌面的 GL 库。
+终端 2 必须从干净的桌面环境启动：不要继承客体准备或私有 Mesa 的 `LD_LIBRARY_PATH`；Godot 必须使用桌面的 GL 库。
 
 timeout 是包含客体启动的有界控制器预算，不保证 Home 出现后还可交互 30 分钟。live 模式接受 1–1800 秒；构建/准备时间另计。可用 `--output` 指定新的诊断目录。本路径默认使用一次性 qcow2 层与快照，客体内保存的 Notes 会在退出后丢弃。准备好的底盘必须没有其他写入者。仍不支持预编译包设置或 Cocoa 的 HARMATTAN_USER_PROFILE 环境变量；Linux 持久化需要按下文显式选择。
 

@@ -33,7 +33,17 @@ python3 -B scripts/harmattan-qemu/run-linux-ui.py \
   --mode live --frontend "$(command -v godot)" --timeout 1800
 ```
 
-The launcher prepends its selected DGLES runtime for the QEMU controller itself, but it passes your surrounding environment to Godot unchanged. Do not keep the guest-preparation `LD_LIBRARY_PATH` (or surfaceless EGL settings such as `EGL_PLATFORM`) in that environment: an inherited guest library path can make the desktop window select the wrong GL libraries. For the system Mesa setup above, run `unset LD_LIBRARY_PATH` before the live command; with a private OSMesa/DGLES installation, start Godot from a clean environment instead of exporting its search paths globally.
+The launcher prepends its selected DGLES runtime for the QEMU controller itself, but it passes your surrounding environment to Godot unchanged. Do not keep the guest-preparation `LD_LIBRARY_PATH` (or surfaceless EGL settings such as `EGL_PLATFORM`) in that environment: an inherited guest library path can make the desktop window select the wrong GL libraries. For the system Mesa setup above, run `unset LD_LIBRARY_PATH` before the live command.
+
+If a private `libOSMesa.so.8` is found only through `LD_LIBRARY_PATH`, the controller still needs that path while Godot must not inherit it. Use the [manual two-terminal launch](#manual-two-terminal-launch) and keep the private Mesa path in terminal 1 only, or keep the one-command launcher and pass a small wrapper as `--frontend` that clears the guest rendering variables before execing the official binary:
+
+```sh
+#!/bin/sh
+unset LD_LIBRARY_PATH EGL_PLATFORM LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER LP_NUM_THREADS MESA_SHADER_CACHE_DIR
+exec /path/to/official/godot "$@"
+```
+
+The controller still inherits the private Mesa path from the launching shell; Godot receives only the desktop environment.
 
 For the extended Notes new/cancel/reopen and Home-return path, add `--compositor-fbo-fix` to this Python command. Without it, the original compositor can issue a rejected framebuffer bind during Notes workflows and fail the strict quit gate. The [framebuffer guide](gles-framebuffers.md) documents the bounded FBO implementation and the separate hash/call-site-guarded original-compositor correction selected by this Linux-only, opt-in flag.
 
@@ -45,7 +55,7 @@ The launcher supervises the frontend and controller together. A window exit alon
 
 Run both commands from this repository root, as the same user. Choose a new absolute session path for every launch; the controller creates it. Do not reuse a previous session or share its files with another user. The example basename below can be changed, but both terminals must use the same path.
 
-In terminal 1, with the selected build variables and `RENDERER` set (but without the guest `LD_LIBRARY_PATH`):
+In terminal 1, with the selected build variables and `RENDERER` set. Leave `LD_LIBRARY_PATH` unset for the system Mesa setup; if a private `libOSMesa.so.8` needs it, keep that dependency path here for the controller (the launcher prepends the DGLES runtime itself):
 
 ```sh
 export HARMATTAN_LIVE_SESSION="$PWD/extracted/linux-native-session-01"
@@ -66,7 +76,7 @@ godot --path ports/linux-native-ui -- \
   --session "$PWD/extracted/linux-native-session-01"
 ```
 
-Keep the guest `LD_LIBRARY_PATH` out of the terminal 2 environment as well; Godot must use the desktop's GL libraries.
+Start terminal 2 from a clean desktop environment: it must not inherit the guest-preparation or private Mesa `LD_LIBRARY_PATH`; Godot must use the desktop's GL libraries.
 
 The timeout is a bounded controller budget, including guest startup, not 30 minutes of guaranteed interactive use after Home appears. Live mode accepts 1–1800 seconds. Build/preparation time is separate. `--output` may select a fresh diagnostic output directory. By default this path uses a disposable qcow2 overlay and snapshots: Notes saved in the guest are discarded at exit. Keep the prepared base quiescent. Prebuilt-package settings and the Cocoa HARMATTAN_USER_PROFILE environment variable remain unsupported; select Linux persistence explicitly as below.
 

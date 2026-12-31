@@ -30,7 +30,7 @@ Pillow must be importable by the Python used by the launcher. It only exports di
 The recorded tool versions are the validated reference; newer hosts have known compatibility traps:
 
 - `clang-19`/`lld-19` may not be packaged by newer distributions. With newer glibc (for example 2.44's const-preserving `memchr`), the pinned DTC subproject fails its own `-Werror` under Clang 22 or GCC 15 because it assigns the result to `char *`. Use a validated toolchain or suppress only that host-compiler warning; do not edit the pinned DTC source.
-- On Ubuntu 26.10, `/usr/bin/cut` is the uutils implementation and `cut -sd= -f1` returns empty. DGLES `configure` then writes empty `config-*.mak` values and the build ends with `No frontends enabled!`. Put GNU coreutils first on `PATH` (Ubuntu's `gnu-coreutils` package provides `gnucut`; link or wrap it as `cut`).
+- On Ubuntu 26.10, `/usr/bin/cut` is the uutils implementation and `cut -sd= -f1` returns empty. DGLES `configure` then writes empty `config-*.mak` values and the build ends with `No frontends enabled!`. Put GNU coreutils first on `PATH` (Ubuntu's `gnu-coreutils` package provides `gnucut`; link or wrap it as `cut`). After fixing `PATH`, retry in a fresh `HARMATTAN_DGLES_WORKSPACE` and update `HARMATTAN_DGLES_ROOT` to match: the builder skips `configure` while `config-x86_64.mak` exists, so a failed workspace can retain the empty configuration and repeat `No frontends enabled!`.
 - QEMU's default ARM blob handling requires `bzip2` unless `install_blobs` is disabled; it is included in the package list above.
 
 Before downloading or building, inspect the source-build prerequisites:
